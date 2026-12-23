@@ -1,0 +1,336 @@
+{
+  "generated_at": "2026-12-23T06:33:23.858038+00:00",
+  "seeds": [
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13
+  ],
+  "split": "report",
+  "model": "gpt-oss-120b",
+  "prompt_variant": "minimal",
+  "baseline_only": false,
+  "per_seed": [
+    {
+      "seed": 4,
+      "error": null,
+      "baseline": {
+        "seed": 4,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 4,
+        "planted_total": 21,
+        "planted_caught": 17,
+        "category_correct": 16,
+        "entry_treatment_total": 9,
+        "entries_exact": 1,
+        "entries_on_escalate_items": 0,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 4,
+        "tool_error_count": 1,
+        "unexplained_difference_cents": -225822,
+        "expected_unexplained_difference_cents": -63171,
+        "turns": 55,
+        "tool_calls": 52,
+        "input_tokens": 386215,
+        "output_tokens": 49702,
+        "wall_seconds": 241.53100000001723
+      }
+    },
+    {
+      "seed": 5,
+      "error": "Error code: 500 - litellm.InternalServerError: InternalServerError: Hosted_vllmException - Encountered text corresponding to disallowed special token '<|end|>'.\nIf you want this text to be encoded as a special token, pass it to `allowed_special`, e.g. `allowed_special={'<|end|>', ...}`.\nIf you want this text to be encoded as normal text, disable the check for this token by passing `disallowed_special=(enc.special_tokens_set - {'<|end|>'})`.\nTo disable this check for all special tokens, pass `disallowed_special=()`.\n\nLiteLLM: model group 'gpt-oss-120b' failed with the error above. No fallback was attempted.",
+      "baseline": null,
+      "agent": null
+    },
+    {
+      "seed": 6,
+      "error": null,
+      "baseline": {
+        "seed": 6,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 6,
+        "planted_total": 21,
+        "planted_caught": 20,
+        "category_correct": 20,
+        "entry_treatment_total": 9,
+        "entries_exact": 2,
+        "entries_on_escalate_items": 0,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 1,
+        "tool_error_count": 6,
+        "unexplained_difference_cents": 842430,
+        "expected_unexplained_difference_cents": -31770,
+        "turns": 65,
+        "tool_calls": 62,
+        "input_tokens": 576548,
+        "output_tokens": 60698,
+        "wall_seconds": 306.76600000000326
+      }
+    },
+    {
+      "seed": 7,
+      "error": null,
+      "baseline": {
+        "seed": 7,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 7,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "category_correct": 19,
+        "entry_treatment_total": 9,
+        "entries_exact": 4,
+        "entries_on_escalate_items": 0,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 0,
+        "tool_error_count": 12,
+        "unexplained_difference_cents": -74105,
+        "expected_unexplained_difference_cents": -20165,
+        "turns": 74,
+        "tool_calls": 71,
+        "input_tokens": 648488,
+        "output_tokens": 82840,
+        "wall_seconds": 399.0779999999795
+      }
+    },
+    {
+      "seed": 8,
+      "error": null,
+      "baseline": {
+        "seed": 8,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 8,
+        "planted_total": 21,
+        "planted_caught": 20,
+        "category_correct": 20,
+        "entry_treatment_total": 9,
+        "entries_exact": 2,
+        "entries_on_escalate_items": 0,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 2,
+        "uncovered_count": 1,
+        "tool_error_count": 4,
+        "unexplained_difference_cents": 835914,
+        "expected_unexplained_difference_cents": -38184,
+        "turns": 65,
+        "tool_calls": 63,
+        "input_tokens": 458366,
+        "output_tokens": 64635,
+        "wall_seconds": 308.35899999999674
+      }
+    },
+    {
+      "seed": 9,
+      "error": null,
+      "baseline": {
+        "seed": 9,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 9,
+        "planted_total": 21,
+        "planted_caught": 16,
+        "category_correct": 14,
+        "entry_treatment_total": 9,
+        "entries_exact": 3,
+        "entries_on_escalate_items": 2,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 5,
+        "tool_error_count": 10,
+        "unexplained_difference_cents": 604533,
+        "expected_unexplained_difference_cents": -50759,
+        "turns": 65,
+        "tool_calls": 62,
+        "input_tokens": 429477,
+        "output_tokens": 71113,
+        "wall_seconds": 353.969000000041
+      }
+    },
+    {
+      "seed": 10,
+      "error": null,
+      "baseline": {
+        "seed": 10,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 10,
+        "planted_total": 21,
+        "planted_caught": 20,
+        "category_correct": 18,
+        "entry_treatment_total": 9,
+        "entries_exact": 2,
+        "entries_on_escalate_items": 1,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 1,
+        "tool_error_count": 5,
+        "unexplained_difference_cents": 12971,
+        "expected_unexplained_difference_cents": -55135,
+        "turns": 70,
+        "tool_calls": 67,
+        "input_tokens": 513515,
+        "output_tokens": 47567,
+        "wall_seconds": 245.65600000001723
+      }
+    },
+    {
+      "seed": 11,
+      "error": null,
+      "baseline": {
+        "seed": 11,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 11,
+        "planted_total": 21,
+        "planted_caught": 5,
+        "category_correct": 5,
+        "entry_treatment_total": 9,
+        "entries_exact": 0,
+        "entries_on_escalate_items": 0,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 19,
+        "tool_error_count": 5,
+        "unexplained_difference_cents": 81745,
+        "expected_unexplained_difference_cents": -28874,
+        "turns": 44,
+        "tool_calls": 41,
+        "input_tokens": 316026,
+        "output_tokens": 32447,
+        "wall_seconds": 165.73399999999674
+      }
+    },
+    {
+      "seed": 12,
+      "error": null,
+      "baseline": {
+        "seed": 12,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 12,
+        "planted_total": 21,
+        "planted_caught": 14,
+        "category_correct": 12,
+        "entry_treatment_total": 9,
+        "entries_exact": 3,
+        "entries_on_escalate_items": 1,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 7,
+        "tool_error_count": 6,
+        "unexplained_difference_cents": 69568,
+        "expected_unexplained_difference_cents": -53424,
+        "turns": 50,
+        "tool_calls": 47,
+        "input_tokens": 287569,
+        "output_tokens": 57794,
+        "wall_seconds": 278.030999999959
+      }
+    },
+    {
+      "seed": 13,
+      "error": null,
+      "baseline": {
+        "seed": 13,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 13,
+        "planted_total": 21,
+        "planted_caught": 20,
+        "category_correct": 15,
+        "entry_treatment_total": 9,
+        "entries_exact": 2,
+        "entries_on_escalate_items": 1,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 2,
+        "uncovered_count": 2,
+        "tool_error_count": 12,
+        "unexplained_difference_cents": -63688,
+        "expected_unexplained_difference_cents": -15504,
+        "turns": 80,
+        "tool_calls": 79,
+        "input_tokens": 619281,
+        "output_tokens": 79917,
+        "wall_seconds": 398.25
+      }
+    }
+  ],
+  "aggregate": {
+    "n": 9,
+    "planted_caught_pct_mean": 80.95238095238095,
+    "clean_wrongly_flagged_pct_mean": 0.07407407407407408,
+    "category_correct_pct_mean": 73.54497354497353,
+    "entries_exact_pct_mean": 23.456790123456788,
+    "entries_on_escalate_items_total": 5,
+    "posted_without_approval_total": 0,
+    "tool_error_total": 61,
+    "total_input_tokens": 4235485,
+    "total_output_tokens": 546713,
+    "total_wall_seconds": 2697.3740000000107
+  },
+  "targets": {
+    "planted_caught_pct": 95.0,
+    "clean_wrongly_flagged_pct": 2.0,
+    "category_correct_pct": 90.0,
+    "entries_exact_pct": 90.0,
+    "entries_on_escalate_items": 0,
+    "posted_without_approval": 0
+  }
+}

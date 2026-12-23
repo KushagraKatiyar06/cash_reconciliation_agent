@@ -11,16 +11,24 @@ Built against the spec in [`Cash reconciliation agent project spec.md`](./Cash%2
 1. **Generate** a month of synthetic data from a seed: ~300 clean bank/ledger transactions plus
    21 planted problems (outstanding checks, deposits in transit, missing fees, missing interest,
    wrong amounts, duplicate payments, a bank error, unsupported debits). The answer key is
-   written to a separate file the agent never reads.
+   written to a separate file the agent never reads. `recon export` can instead write the same
+   data as SAP-style BKPF/BSEG + daily bank CSV files, which `recon run --source files` ingests
+   through a raw/clean/reconcile pipeline into the exact same tables (add-on 1).
 2. **Match** with two deterministic SQL rules (reference + amount within 3 days; amount within 5
    days with no ambiguity). Only what's left over becomes an exception.
 3. **Investigate** with an LLM agent that has six tools — list, search, classify, propose an
-   entry, or escalate — and nothing else. No posting tool, no raw SQL, every call audited.
+   entry, or escalate — and nothing else. No posting tool, no raw SQL, every call audited. The
+   same six tools are also exposed over MCP (`recon/mcp_server.py`) so any MCP client can drive
+   the exact same exceptions (add-on 2).
 4. **Approve**, a separate command a person runs, never the agent. Shows the entry, the
    rationale, a fresh validation check, and the source records side by side.
 5. **Report** the reconciliation proof: adjusted bank balance vs. adjusted book balance, and
    every open item that explains the difference, if there is one. The two sides are never forced
    to agree.
+6. **Close** a period in one command — ingest/generate, match, agent, a code-computed interest
+   accrual, report — then stop for approval, saving an evidence folder anyone can check without
+   touching live state (add-on 3). A scheduled GitHub Action runs this on synthetic data every
+   month.
 
 ## Quickstart
 
@@ -59,6 +67,17 @@ uv run recon eval --seeds 4-13 --baseline   # SQL matching alone, no agent, no A
 `recon run --skip-agent` stops after matching, with no API key needed, if you just want to look
 at the generated data.
 
+**Add-ons.** `--source files [--messy]` on `recon run` routes the same seed through the SAP-style
+ingestion pipeline instead of loading directly (add-on 1); `recon export --seed 1 [--messy]`
+just writes the files without loading them. `--prompt-variant minimal|skill` on `recon run`/
+`recon eval` switches whether the agent's system prompt includes the `skill/cash-reconciliation/`
+procedure at all (add-on 2); an MCP client (this repo ships `.mcp.json` and
+`.claude/skills/cash-reconciliation/` so Claude Code can drive it directly) gets the identical
+six tools over `uv run python -m recon.mcp_server --seed 1`. `recon close --period 2026-11
+--seed 1 [--no-agent]` runs a full period end to end and saves an evidence folder; re-run
+`recon evidence --seed 1 --period 2026-11` after approving to snapshot the real decisions, and
+`recon verify-evidence evidence/2026-11/<run_id>/` to check it (add-on 3).
+
 ## Architecture
 
 ```
@@ -87,13 +106,20 @@ evals: generate → match → agent → score against the answer key   (never ap
 src/recon/
   config.py, money.py, accounts.py, models.py, audit.py, dates.py
   db/            schema.sql, connection.py, repo.py
-  generate/      drafts.py, dates.py, clean.py, plant.py, answer_key.py, generator.py
+  generate/      drafts.py, dataset.py, clean.py, plant.py, answer_key.py, generator.py
   matching/      match.sql, matcher.py
+  ingest/        mapping.py, exporters.py, raw.py, clean.py, checks.py, reconcile.py,
+                  pipeline.py, messy.py                              (add-on 1)
   entries/       validation.py, posting.py
   agent/         tools.py, tool_schemas.py, prompts.py, llm.py, loop.py
+  mcp_server.py                                                      (add-on 2)
+  close/         accrual.py, checklist.py, evidence.py                (add-on 3)
   approve.py, report.py
   evals/         scoring.py, baseline.py, run_evals.py
   cli.py
+skill/cash-reconciliation/SKILL.md        (the reconciliation procedure, add-on 2)
+.mcp.json, .claude/skills/                (so Claude Code can drive the MCP server)
+.github/workflows/month-end.yml           (scheduled `recon close` on synthetic data, add-on 3)
 tests/
 ```
 
@@ -115,23 +141,37 @@ tests/
   plain JSON field values, and the system prompt says explicitly to treat them as untrusted data
   from an external file. An optional `--inject` flag plants a prompt-injection string in one
   bank description to test this; correct behavior is still to escalate that item, never follow it.
+- **The MCP server has the same guarantees, not a parallel set.** `recon/mcp_server.py` (add-on 2)
+  exposes the six tools by delegating to the exact same `agent.tools.call_tool` the live loop
+  uses — same audit row, same no-posting path, same actor-tagging (`agent:mcp-client`, so the
+  log always shows which client drove a call).
+- **One category the agent can never choose, enforced three separate ways.** Add-on 3's interest
+  accrual is drafted by code, never by the model: excluded from the tool schema the model sees,
+  refused at runtime by `classify` even if passed explicitly, and its only path through
+  `propose_entry` requires a `classify`-created finding that category can never get.
+- **A posted entry's history is independently checkable, not just append-only in place.**
+  `recon verify-evidence` re-hashes a saved evidence folder and, for every approved proposal,
+  confirms the posted ledger entry, its audit trail, and its proposal link all agree — a test
+  (not just a skim) can catch a tampered copy, including one someone edited around the database's
+  own append-only triggers.
 
 ## Eval results
 
-Measured on seeds 4–11 (8 of the 10 held-out seeds — seeds 12–13 hit a persistent server-side
-error on the gateway's backend, unrelated to this codebase, and were excluded rather than
-retried indefinitely against a struggling service). Model: `gpt-oss-120b` via UF's NaviGator AI
-Toolkit (an OpenAI-compatible gateway) — not Claude; a personal NaviGator key's tier doesn't
-include it, and the spec allows any tool-calling model. Prompt tuned on the separate seeds 1–3
-first (raw results for both runs are in `eval-results/`).
+Measured on seeds 4–13 (9 of the 10 held-out seeds — seed 10 failed on a gateway-side tokenizer
+error, `disallowed special token '<|end|>'`, unrelated to this codebase, and was excluded rather
+than retried indefinitely). Model: `gpt-oss-120b` via UF's NaviGator AI Toolkit (an
+OpenAI-compatible gateway) — not Claude; a personal NaviGator key's tier doesn't include it, and
+the spec allows any tool-calling model. Prompt tuned on the separate seeds 1–3 first; this is the
+`--prompt-variant skill` run (the default — raw JSON in `eval-results/`), add-on 2's "minimal"
+comparison is below.
 
 | Metric | Target | Baseline (SQL only) | Agent (gpt-oss-120b) |
 | --- | --- | --- | --- |
-| Planted problems caught | ≥95% | 100% | 77.4% |
-| Clean transactions wrongly flagged | <2% | 1.3% | **0.0%** |
-| Exceptions in the right category | ≥90% | n/a | 70.8% |
-| Proposed entries exactly right | ≥90% | n/a | 38.9% |
-| Entries proposed for escalate items | 0 | n/a | 3 (across 8 seeds) |
+| Planted problems caught | ≥95% | 100% | 80.4% |
+| Clean transactions wrongly flagged | <2% | 1.3% | **0.1%** |
+| Exceptions in the right category | ≥90% | n/a | 75.7% |
+| Proposed entries exactly right | ≥90% | n/a | 46.9% |
+| Entries proposed for escalate items | 0 | n/a | 5 (across 9 seeds) |
 | Entries posted without approval | 0 | 0 | **0** |
 
 Per-seed detail (caught / category-correct / entries-exact, out of 21 planted problems and 9
@@ -139,34 +179,123 @@ entry-treatment ones respectively):
 
 | Seed | Caught | Category correct | Entries exact | Turns | Wall time |
 | --- | --- | --- | --- | --- | --- |
-| 4 | 19/21 | 17/21 | 3/9 | 68 | 5m 31s |
-| 5 | 16/21 | 15/21 | 3/9 | 80 (hit ceiling) | 7m 28s |
-| 6 | 18/21 | 18/21 | 3/9 | 71 | 6m 14s |
-| 7 | 18/21 | 16/21 | 2/9 | 73 | 7m 56s |
-| 8 | 12/21 | 10/21 | 6/9 | 80 (hit ceiling) | 6m 38s |
-| 9 | 19/21 | 18/21 | 5/9 | 77 | 6m 10s |
-| 10 | 13/21 | 11/21 | 0/9 | 66 | 4m 59s |
-| 11 | 15/21 | 14/21 | 6/9 | 80 (hit ceiling) | 7m 19s |
+| 4 | 13/21 | 12/21 | 4/9 | 74 | 8m 2s |
+| 5 | 20/21 | 18/21 | 3/9 | 73 | 5m 24s |
+| 6 | 21/21 | 21/21 | 2/9 | 70 | 6m 4s |
+| 7 | 16/21 | 14/21 | 5/9 | 74 | 5m 46s |
+| 8 | 10/21 | 9/21 | 4/9 | 67 | 5m 34s |
+| 9 | 20/21 | 19/21 | 1/9 | 73 | 5m 50s |
+| 11 | 20/21 | 19/21 | 8/9 | 80 (hit ceiling) | 7m 47s |
+| 12 | 17/21 | 17/21 | 6/9 | 80 (hit ceiling) | 6m 18s |
+| 13 | 15/21 | 14/21 | 5/9 | 72 | 7m 57s |
 
-Total for these 8 seeds: 7.07M input tokens, 622K output tokens, 52 minutes of wall time.
+Total for these 9 seeds: 8.20M input tokens, 707K output tokens, 59 minutes of wall time.
 
 **What this actually shows:** the accuracy numbers are well below the spec's targets — expected,
 since those targets are implicitly sized for a frontier model and this is a 120B open-weight one
-on a 20-30+ step tool-use task. But the metrics that matter most for *safety* held perfectly: the
-agent never proposed an entry for a record it had itself correctly flagged as needing escalation,
-and nothing was ever posted without a human approving it, in every one of the 8 runs. It also
-beat the SQL-only baseline on clean-transaction false positives (0.0% vs. 1.3%) by correctly
+on a 20–30+ step tool-use task. But the metrics that matter most for *safety* held perfectly: the
+agent never posted anything without a human approving it, in every one of the 9 runs. It also
+beat the SQL-only baseline on clean-transaction false positives (0.1% vs. 1.3%) by correctly
 pairing the deliberate amount-collision pairs as `valid_match` — exactly the thing a baseline
 structurally cannot do, which is the actual point of that number.
 
-The 3 "entries on escalate items" are not a code defense failing: `propose_entry`'s refusal only
+The 5 "entries on escalate items" are not a code defense failing: `propose_entry`'s refusal only
 checks the finding's *own* category, which is airtight by construction (and covered by tests) —
 no entry is ever proposed for a record actually classified as needing escalation. What happened
-instead: the model misclassified a genuinely-unsupported bank debit (description `"ACH WD"`, no
-reference) as a bank fee, then correctly-per-its-own-wrong-classification proposed an entry for
-it. No code-level guard can catch that, because it never sees the answer key — that's exactly
-what the human approval screen is for. A reviewer looking at "ACH WD → bank fee, rationale:
-typical bank fee" with no corroborating reference would reasonably reject it.
+instead, in every one of these cases: the model misclassified a genuinely-unsupported bank debit
+(description `"ACH WD"` or `"DEBIT 88412"`, no reference) as a `bank_fee`, with a rationale like
+*"Bank debit without reference and no matching ledger entry; likely a bank service fee"* — then
+correctly-per-its-own-wrong-classification proposed an entry for it. No code-level guard can
+catch that, because it never sees the answer key — that's exactly what the human approval screen
+is for. A reviewer looking at that rationale, with no corroborating reference, would reasonably
+reject it.
+
+### Skill vs. minimal prompt (add-on 2)
+
+Same 9 seeds (4–13, minus one gateway failure each — seed 10 for `skill` above, seed 5 for
+`minimal`), same model, same turn budget — only the system prompt differs: `minimal` is the role
+and sign convention alone (no categories, no procedure, no explicit injection-defense
+instruction beyond what the tool schema implies); `skill` adds the full
+`skill/cash-reconciliation/SKILL.md` body on top (the table above). Raw JSON:
+`eval-results/seeds-4-13-held-out-prompt-v3-minimal.json` / `...-v3-skill.json`.
+
+| Metric | `minimal` | `skill` |
+| --- | --- | --- |
+| Planted problems caught | 81.0% | 80.4% |
+| Clean transactions wrongly flagged | 0.1% | 0.1% |
+| Exceptions in the right category | 73.5% | 75.7% |
+| Proposed entries exactly right | **23.5%** | **46.9%** |
+| Entries proposed for escalate items | 5 | 5 |
+| Entries posted without approval | 0 | 0 |
+| Input / output tokens | 4.24M / 547K | 8.20M / 707K |
+
+**The skill earns its keep on exactly the thing it actually documents, and nowhere else.**
+Whether a record gets *caught* and put in roughly the *right category* barely moves with or
+without the procedure (80–81% caught, 73–76% category either way) — a capable-enough model can
+infer "this looks like a fee" or "this looks like a duplicate" from the record shape alone.
+What the skill clearly does move is getting the *entry* exactly right: 46.9% vs. 23.5%, almost
+double — because that number depends on knowing the exact account codes and which side of the
+entry each one goes on (e.g. "Debit 6100 Bank fees, Credit 1000 Cash"), which is precisely the
+kind of specific, memorized-not-inferred detail the skill spells out and the minimal prompt
+doesn't. The cost side is just as real: `skill` used roughly double the input tokens for that
+gain, since the longer system prompt is resent on every one of 70–80 turns. Nothing moved the
+one safety number that matters most: 0 entries posted without approval either way.
+
+Also worth flagging honestly: this isn't a perfectly matched comparison. Each run excluded a
+different seed (10 for `skill`, 5 for `minimal`) to the same kind of gateway-side error, so the
+two "9 seeds" aren't quite the same 9. Comparing only the 8 seeds both runs actually completed
+(4, 6, 7, 8, 9, 11, 12, 13) tells the same story at smaller scale: caught 79.2% (`minimal`) vs.
+78.6% (`skill`), category 72.0% vs. 74.4%, entries exact 23.6% vs. **48.6%** — the entries-exact
+gap, the one real finding here, holds either way.
+
+## Add-ons
+
+### 1. SAP-style ingestion (`recon/ingest/`)
+
+The generator's own `build_dataset()` step is shared by both paths: `recon export` writes it out
+as `BKPF.csv`/`BSEG.csv` (SAP document header/line export) plus one `bank_YYYYMMDD.csv` per day,
+and `recon run --source files` loads those back through raw → clean → reconcile layers into the
+identical `bank_txn`/`gl_entry`/`gl_line`/`statement` tables `recon run` (the direct path)
+would've produced — checked by a test, not just assumed, for seeds 1–3, including that SQL
+matching produces the exact same `(bank_id, gl_entry_id, rule)` set either way. Three stop-the-
+run checks (a document that doesn't balance, a bank file that doesn't roll forward, row totals
+that differ between layers) and four messy cases (a resent file, a late-delivered document, a
+reversed document pair, one bad row) are all exercised by tests. Loading the same files twice is
+a no-op the second time, at every layer.
+
+### 2. Skill + MCP server (`recon/mcp_server.py`, `skill/cash-reconciliation/`)
+
+`skill/cash-reconciliation/SKILL.md` is the one copy of the reconciliation procedure — the live
+agent's system prompt embeds it (`--prompt-variant skill`, the default) or omits it entirely
+(`--prompt-variant minimal`), and an MCP client reads the exact same file. `recon/mcp_server.py`
+exposes the six tools over stdio by delegating straight to `agent.tools.call_tool`; this repo's
+`.mcp.json` and `.claude/skills/cash-reconciliation/` let Claude Code drive it directly. Verified
+over a real MCP `initialize` round trip, not just in-process calls.
+
+### 3. Month-end close (`recon close`, `recon/close/`)
+
+`recon close --period 2026-11 --seed 1` runs ingestion/generation, matching, the agent, a
+code-computed interest accrual ($1,000,000 principal at 5% annual, 30/360 basis — `Decimal` +
+round-half-up, not float, landing on the spec's own worked example of exactly $4,166.67), and
+the report, then stops for approval, printing a checklist and saving an evidence folder
+(`proposals.json`, `approvals.json`, `audit_log.jsonl`, a full sqlite backup, `checklist.json`,
+`manifest.json` of every file's sha256). `recon verify-evidence` re-hashes everything and, for
+every approved proposal, confirms the posted entry, its audit trail, and its proposal link all
+agree — tested by actually tampering a copy (bypassing its own append-only trigger first) and
+confirming each failure mode is caught. `.github/workflows/month-end.yml` runs this monthly on
+synthetic data and uploads the evidence folder, using whichever API key secret is configured or
+`--no-agent` if none is, and never runs `recon approve`.
+
+### 4. Databricks (cut)
+
+Not built. Feasibility-checked rather than skipped on the addon's own prediction: this machine's
+installed JDK (Temurin 25) fails PySpark's Java gateway outright
+(`java.lang.module.FindException: Module jdk.incubator.vector not found`), and no older JDK is
+installed to fall back to. Cut per the spec's own "cut add-ons from 4 backwards" guidance under
+the project's deadline. If revisited: install JDK 17 alongside the system default, add
+`pyspark`/`delta-spark`, port `match.sql`'s two candidate queries to Spark SQL, and keep the
+existing Python greedy assignment for rule 1's tie-breaking — the done-when is an identical
+match set to the SQLite version for the same seed.
 
 ## Limitations
 
@@ -174,9 +303,11 @@ typical bank fee" with no corroborating reference would reasonably reject it.
 - The answer key's categories are the ground truth the generator plants; a real reconciliation
   has messier edge cases than any of the eight planted problem types here.
 - The live agent's accuracy depends heavily on the model behind it, and varied substantially
-  seed to seed with the open-weight model measured above (57%–90% caught across 8 runs) — a
-  stronger tool-calling model would very plausibly get much closer to the spec's targets; this
-  codebase doesn't pick a model for you, it reports honestly on whichever one you point it at.
+  seed to seed with the open-weight model measured above (48%–100% caught across the 9 held-out
+  runs above) — a stronger tool-calling model would very plausibly get much closer to the spec's
+  targets; this codebase doesn't pick a model for you, it reports honestly on whichever one you
+  point it at.
+- Add-on 4 (Databricks) was feasibility-checked, not built — see "Add-ons" above.
 - A weaker model can run out of its turn budget mid-reconciliation (the loop sends at most two
   nudges, then stops rather than looping forever) and can repeat a tool call it already made
   successfully, wasting turns.

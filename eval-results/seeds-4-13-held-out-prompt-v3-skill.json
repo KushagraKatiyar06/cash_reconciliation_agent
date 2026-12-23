@@ -1,0 +1,336 @@
+{
+  "generated_at": "2026-12-23T06:49:50.039426+00:00",
+  "seeds": [
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13
+  ],
+  "split": "report",
+  "model": "gpt-oss-120b",
+  "prompt_variant": "skill",
+  "baseline_only": false,
+  "per_seed": [
+    {
+      "seed": 4,
+      "error": null,
+      "baseline": {
+        "seed": 4,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 4,
+        "planted_total": 21,
+        "planted_caught": 13,
+        "category_correct": 12,
+        "entry_treatment_total": 9,
+        "entries_exact": 4,
+        "entries_on_escalate_items": 0,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 8,
+        "tool_error_count": 6,
+        "unexplained_difference_cents": 554058,
+        "expected_unexplained_difference_cents": -63171,
+        "turns": 74,
+        "tool_calls": 71,
+        "input_tokens": 772649,
+        "output_tokens": 101151,
+        "wall_seconds": 482.21899999998277
+      }
+    },
+    {
+      "seed": 5,
+      "error": null,
+      "baseline": {
+        "seed": 5,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 5,
+        "planted_total": 21,
+        "planted_caught": 20,
+        "category_correct": 18,
+        "entry_treatment_total": 9,
+        "entries_exact": 3,
+        "entries_on_escalate_items": 0,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 1,
+        "tool_error_count": 3,
+        "unexplained_difference_cents": 637584,
+        "expected_unexplained_difference_cents": -63604,
+        "turns": 73,
+        "tool_calls": 70,
+        "input_tokens": 915661,
+        "output_tokens": 64073,
+        "wall_seconds": 323.655999999959
+      }
+    },
+    {
+      "seed": 6,
+      "error": null,
+      "baseline": {
+        "seed": 6,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 6,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "category_correct": 21,
+        "entry_treatment_total": 9,
+        "entries_exact": 2,
+        "entries_on_escalate_items": 0,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 0,
+        "tool_error_count": 3,
+        "unexplained_difference_cents": 725614,
+        "expected_unexplained_difference_cents": -31770,
+        "turns": 70,
+        "tool_calls": 68,
+        "input_tokens": 783609,
+        "output_tokens": 71989,
+        "wall_seconds": 363.64100000000326
+      }
+    },
+    {
+      "seed": 7,
+      "error": null,
+      "baseline": {
+        "seed": 7,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 7,
+        "planted_total": 21,
+        "planted_caught": 16,
+        "category_correct": 14,
+        "entry_treatment_total": 9,
+        "entries_exact": 5,
+        "entries_on_escalate_items": 2,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 1,
+        "uncovered_count": 5,
+        "tool_error_count": 3,
+        "unexplained_difference_cents": -259755,
+        "expected_unexplained_difference_cents": -20165,
+        "turns": 74,
+        "tool_calls": 71,
+        "input_tokens": 872702,
+        "output_tokens": 68311,
+        "wall_seconds": 346.31300000002375
+      }
+    },
+    {
+      "seed": 8,
+      "error": null,
+      "baseline": {
+        "seed": 8,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 8,
+        "planted_total": 21,
+        "planted_caught": 10,
+        "category_correct": 9,
+        "entry_treatment_total": 9,
+        "entries_exact": 4,
+        "entries_on_escalate_items": 1,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 11,
+        "tool_error_count": 10,
+        "unexplained_difference_cents": 721487,
+        "expected_unexplained_difference_cents": -38184,
+        "turns": 67,
+        "tool_calls": 65,
+        "input_tokens": 845309,
+        "output_tokens": 70663,
+        "wall_seconds": 333.5
+      }
+    },
+    {
+      "seed": 9,
+      "error": null,
+      "baseline": {
+        "seed": 9,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 9,
+        "planted_total": 21,
+        "planted_caught": 20,
+        "category_correct": 19,
+        "entry_treatment_total": 9,
+        "entries_exact": 1,
+        "entries_on_escalate_items": 0,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 1,
+        "tool_error_count": 3,
+        "unexplained_difference_cents": 1046369,
+        "expected_unexplained_difference_cents": -50759,
+        "turns": 73,
+        "tool_calls": 70,
+        "input_tokens": 809968,
+        "output_tokens": 67354,
+        "wall_seconds": 349.76600000000326
+      }
+    },
+    {
+      "seed": 10,
+      "error": "Error code: 500 - litellm.InternalServerError: InternalServerError: Hosted_vllmException - Encountered text corresponding to disallowed special token '<|end|>'.\nIf you want this text to be encoded as a special token, pass it to `allowed_special`, e.g. `allowed_special={'<|end|>', ...}`.\nIf you want this text to be encoded as normal text, disable the check for this token by passing `disallowed_special=(enc.special_tokens_set - {'<|end|>'})`.\nTo disable this check for all special tokens, pass `disallowed_special=()`.\n\nLiteLLM: model group 'gpt-oss-120b' failed with the error above. No fallback was attempted.",
+      "baseline": null,
+      "agent": null
+    },
+    {
+      "seed": 11,
+      "error": null,
+      "baseline": {
+        "seed": 11,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 11,
+        "planted_total": 21,
+        "planted_caught": 20,
+        "category_correct": 19,
+        "entry_treatment_total": 9,
+        "entries_exact": 8,
+        "entries_on_escalate_items": 1,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 1,
+        "tool_error_count": 5,
+        "unexplained_difference_cents": 52088,
+        "expected_unexplained_difference_cents": -28874,
+        "turns": 80,
+        "tool_calls": 78,
+        "input_tokens": 1053221,
+        "output_tokens": 96105,
+        "wall_seconds": 467.39100000000326
+      }
+    },
+    {
+      "seed": 12,
+      "error": null,
+      "baseline": {
+        "seed": 12,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 12,
+        "planted_total": 21,
+        "planted_caught": 17,
+        "category_correct": 17,
+        "entry_treatment_total": 9,
+        "entries_exact": 6,
+        "entries_on_escalate_items": 0,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 4,
+        "tool_error_count": 8,
+        "unexplained_difference_cents": -3578,
+        "expected_unexplained_difference_cents": -53424,
+        "turns": 80,
+        "tool_calls": 78,
+        "input_tokens": 1301961,
+        "output_tokens": 65442,
+        "wall_seconds": 377.84399999998277
+      }
+    },
+    {
+      "seed": 13,
+      "error": null,
+      "baseline": {
+        "seed": 13,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 13,
+        "planted_total": 21,
+        "planted_caught": 15,
+        "category_correct": 14,
+        "entry_treatment_total": 9,
+        "entries_exact": 5,
+        "entries_on_escalate_items": 1,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 2,
+        "uncovered_count": 6,
+        "tool_error_count": 7,
+        "unexplained_difference_cents": -171047,
+        "expected_unexplained_difference_cents": -15504,
+        "turns": 72,
+        "tool_calls": 71,
+        "input_tokens": 847906,
+        "output_tokens": 102286,
+        "wall_seconds": 477.25
+      }
+    }
+  ],
+  "aggregate": {
+    "n": 9,
+    "planted_caught_pct_mean": 80.42328042328042,
+    "clean_wrongly_flagged_pct_mean": 0.05555555555555555,
+    "category_correct_pct_mean": 75.66137566137566,
+    "entries_exact_pct_mean": 46.91358024691358,
+    "entries_on_escalate_items_total": 5,
+    "posted_without_approval_total": 0,
+    "tool_error_total": 48,
+    "total_input_tokens": 8202986,
+    "total_output_tokens": 707374,
+    "total_wall_seconds": 3521.579999999958
+  },
+  "targets": {
+    "planted_caught_pct": 95.0,
+    "clean_wrongly_flagged_pct": 2.0,
+    "category_correct_pct": 90.0,
+    "entries_exact_pct": 90.0,
+    "entries_on_escalate_items": 0,
+    "posted_without_approval": 0
+  }
+}
