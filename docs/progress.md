@@ -6,8 +6,8 @@ Update when a phase's checkpoint passes (tests green, ruff clean, committed).
 | --- | --- | --- |
 | 0 Scaffold | done | uv project, package tree, config/money/accounts/models, CLI stub, tests green |
 | 1 Database and audit | done | schema.sql (tables, gl_cash view, append-only triggers), connection.py, repo.py, audit.py; test_append_only.py green |
-| 2 Generator and answer key | not started | |
-| 3 SQL matching | not started | |
+| 2 Generator and answer key | done | drafts/clean/plant/generator/answer_key; opening entry G0000; collision + cross-planted amount guards; 21 planted problems/seed |
+| 3 SQL matching | done | match.sql (rule1/rule2) + matcher.py; Day-1 checkpoint passes exactly for seeds 1-3 (unmatched == planted ∪ collisions) |
 | 4 Validation and tools | not started | |
 | 5 Agent loop | not started | |
 | 6 Approval and posting | not started | |
