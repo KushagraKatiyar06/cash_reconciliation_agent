@@ -1,0 +1,52 @@
+"""Central configuration: paths, model defaults, run limits.
+
+Everything here can be overridden by environment variables so that CI and local
+runs behave the same way without editing code. Nothing in this module reads
+random state or wall-clock time -- it is pure constants and env lookups.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+# Repo root is three levels up from this file: src/recon/config.py -> repo root.
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+DATA_DIR = Path(os.environ.get("RECON_DATA_DIR", REPO_ROOT / "data"))
+RUNS_DIR = DATA_DIR / "runs"
+KEYS_DIR = DATA_DIR / "keys"
+EVALS_DIR = Path(os.environ.get("RECON_EVALS_DIR", REPO_ROOT / "runs" / "evals"))
+
+DEFAULT_MONTH = os.environ.get("RECON_MONTH", "2026-11")
+
+# Anthropic model id used by the live agent client. Override for cheaper/faster
+# experimentation; always recorded on audit rows and eval output.
+MODEL = os.environ.get("RECON_MODEL", "claude-sonnet-5")
+
+PROMPT_VERSION = "v1"
+
+# Hard ceiling on agent loop turns, so a confused model can't run forever.
+MAX_TURNS = int(os.environ.get("RECON_MAX_TURNS", "80"))
+
+# Max rows returned by search_bank / search_ledger, to keep tool results small.
+SEARCH_RESULT_LIMIT = 25
+
+
+def db_path(seed: int) -> Path:
+    """Path to the SQLite database for a given seed's run."""
+    return RUNS_DIR / str(seed) / "recon.db"
+
+
+def report_path(seed: int) -> Path:
+    return RUNS_DIR / str(seed) / "report.md"
+
+
+def key_path(seed: int) -> Path:
+    return KEYS_DIR / f"seed_{seed}.json"
+
+
+def ensure_dirs(seed: int) -> None:
+    """Create the directories a run needs. Safe to call repeatedly."""
+    (RUNS_DIR / str(seed)).mkdir(parents=True, exist_ok=True)
+    KEYS_DIR.mkdir(parents=True, exist_ok=True)
