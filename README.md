@@ -199,6 +199,20 @@ beat the SQL-only baseline on clean-transaction false positives (0.1% vs. 1.3%) 
 pairing the deliberate amount-collision pairs as `valid_match` — exactly the thing a baseline
 structurally cannot do, which is the actual point of that number.
 
+**This table is not an improvement over the project's earlier v2 run (77.4% / 70.8% / 38.9%) --
+it just covers more seeds (9 vs. 8) and replaces it as the current measurement.** The two runs
+don't share the same seed set (this one has 12–13, which failed before, and is missing 10, which
+failed this time), so comparing their headline numbers directly is comparing two different
+samples, not an A/B test. Restricted to the 7 seeds both runs actually share (4, 5, 6, 7, 8, 9,
+11): caught 79.6% → 81.6% and category 73.5% → 76.2% (both within the run-to-run swing this
+model already shows -- one seed alone moved 24 points between runs with nothing about the code
+or prompt changed), and **entries-exact is flat to slightly down, 44.4% → 42.9%**, not the "up"
+the raw headline numbers would suggest. Nothing in this session's work touches the live agent's
+reasoning path for these categories (`classify`/`propose_entry`/the matching rules are all
+unchanged), so there's no mechanism by which it could have improved accuracy, and the controlled
+comparison confirms it didn't. The honest reason to prefer this run over the old one is coverage
+(9 seeds instead of 8), not a capability claim.
+
 The 5 "entries on escalate items" are not a code defense failing: `propose_entry`'s refusal only
 checks the finding's *own* category, which is airtight by construction (and covered by tests) —
 no entry is ever proposed for a record actually classified as needing escalation. What happened
