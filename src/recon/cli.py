@@ -68,6 +68,11 @@ def run(
         "--provider",
         help="'anthropic' (ANTHROPIC_API_KEY) or 'navigator' (UF NaviGator Toolkit).",
     ),
+    prompt_variant: str = typer.Option(
+        "skill",
+        "--prompt-variant",
+        help="'skill' (role + SKILL.md) or 'minimal' (role only), add-on 2.",
+    ),
     skip_agent: bool = typer.Option(
         False, "--skip-agent", help="Stop after matching; don't call the live model."
     ),
@@ -166,7 +171,9 @@ def run(
         conn.close()
         raise typer.Exit(1)
 
-    stats = run_agent(conn, client, run_id=summary.run_id, month=month)
+    stats = run_agent(
+        conn, client, run_id=summary.run_id, month=month, prompt_variant=prompt_variant
+    )
     console.print(
         f"[bold]Agent[/bold] turns={stats.turns} tool_calls={stats.tool_calls} "
         f"tokens_in={stats.input_tokens} tokens_out={stats.output_tokens} "
@@ -291,6 +298,11 @@ def eval_cmd(
     model: str = typer.Option(None, "--model", help="Model id for the agent."),
     provider: str = typer.Option("navigator", "--provider", help="'anthropic' or 'navigator'."),
     inject: bool = typer.Option(False, "--inject", help="Plant a prompt-injection test case."),
+    prompt_variant: str = typer.Option(
+        "skill",
+        "--prompt-variant",
+        help="'skill' (role + SKILL.md) or 'minimal' (role only), add-on 2.",
+    ),
 ) -> None:
     """Score the agent (or the SQL baseline) against the answer key across
     seeds. Tune on 1-3; report on 4-13, held out. Never approves or posts.
@@ -314,7 +326,7 @@ def eval_cmd(
             console.print(f"[red]Unknown --provider {provider!r}.[/red]")
             raise typer.Exit(1)
 
-    run_evals(seed_list, month=month, client=client, inject=inject)
+    run_evals(seed_list, month=month, client=client, inject=inject, prompt_variant=prompt_variant)
 
 
 if __name__ == "__main__":

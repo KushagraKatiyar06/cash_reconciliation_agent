@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "cash-reconciliation": {
+      "command": "uv",
+      "args": ["run", "python", "-m", "recon.mcp_server", "--seed", "1"],
+      "env": {}
+    }
+  }
+}

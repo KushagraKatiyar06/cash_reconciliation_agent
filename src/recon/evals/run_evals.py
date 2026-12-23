@@ -75,6 +75,7 @@ def run_one_seed(
     month: str,
     client: LLMClient | None,
     inject: bool = False,
+    prompt_variant: str = "skill",
 ) -> EvalRunResult:
     """Fresh generate -> match -> (agent) -> score, in a dedicated eval DB
     so this never collides with a `recon run` database for the same seed.
@@ -94,7 +95,9 @@ def run_one_seed(
 
     agent_result: SeedScore | None = None
     if client is not None:
-        stats: AgentRunStats = run_agent(conn, client, run_id=summary.run_id, month=month)
+        stats: AgentRunStats = run_agent(
+            conn, client, run_id=summary.run_id, month=month, prompt_variant=prompt_variant
+        )
         agent_result = score(conn, key, stats)
 
     conn.close()
@@ -179,7 +182,10 @@ def render_table(results: list[EvalRunResult], baseline_only: bool) -> Table:
 
 
 def _build_payload(
-    seeds: list[int], client: LLMClient | None, results: list[EvalRunResult]
+    seeds: list[int],
+    client: LLMClient | None,
+    results: list[EvalRunResult],
+    prompt_variant: str,
 ) -> dict[str, Any]:
     agent_scores = [r.agent for r in results if r.agent is not None]
     agg = aggregate(agent_scores)
@@ -188,6 +194,7 @@ def _build_payload(
         "seeds": seeds,
         "split": split_for(seeds),
         "model": client.model if client else None,
+        "prompt_variant": prompt_variant if client else None,
         "baseline_only": client is None,
         "per_seed": [
             {
@@ -216,10 +223,16 @@ def run_evals(
     month: str = config.DEFAULT_MONTH,
     client: LLMClient | None,
     inject: bool = False,
+    prompt_variant: str = "skill",
     out_dir: Path = config.EVALS_DIR,
 ) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"
+    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    # The variant goes in the filename (not just the payload) so a
+    # minimal-vs-skill comparison run never overwrites the other's JSON when
+    # both are run close together.
+    suffix = f"-{prompt_variant}" if client is not None else ""
+    out_path = out_dir / f"{timestamp}{suffix}.json"
 
     # One seed's crash (e.g. a gateway returning something the client
     # doesn't expect -- happened live) must not lose every other seed's
@@ -229,17 +242,21 @@ def run_evals(
     results: list[EvalRunResult] = []
     for seed in seeds:
         try:
-            result = run_one_seed(seed, month=month, client=client, inject=inject)
+            result = run_one_seed(
+                seed, month=month, client=client, inject=inject, prompt_variant=prompt_variant
+            )
         except Exception as exc:  # noqa: BLE001 -- deliberately broad, see above
             console.print(f"[red]Seed {seed} failed: {exc}[/red]")
             result = EvalRunResult(seed=seed, baseline=None, agent=None, error=str(exc))
         results.append(result)
         out_path.write_text(
-            json.dumps(_build_payload(seeds, client, results), indent=2, default=str),
+            json.dumps(
+                _build_payload(seeds, client, results, prompt_variant), indent=2, default=str
+            ),
             encoding="utf-8",
         )
 
-    payload = _build_payload(seeds, client, results)
+    payload = _build_payload(seeds, client, results, prompt_variant)
     out_path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
 
     table = render_table(results, baseline_only=client is None)
@@ -247,7 +264,7 @@ def run_evals(
     agg_dict = payload["aggregate"]
     if agg_dict["n"]:
         console.print(
-            f"[bold]Aggregate ({agg_dict['n']} seeds)[/bold] "
+            f"[bold]Aggregate ({agg_dict['n']} seeds, prompt_variant={prompt_variant})[/bold] "
             f"caught={agg_dict['planted_caught_pct_mean']:.1f}% (target >=95%) "
             f"clean_flagged={agg_dict['clean_wrongly_flagged_pct_mean']:.1f}% (target <2%) "
             f"category={agg_dict['category_correct_pct_mean']:.1f}% (target >=90%) "

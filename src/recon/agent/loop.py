@@ -16,7 +16,7 @@ from typing import Any
 
 from recon import config
 from recon.agent.llm import LLMClient, LLMResponse, TextBlock, ToolUseBlock
-from recon.agent.prompts import PROMPT_VERSION, SYSTEM_PROMPT
+from recon.agent.prompts import build_system_prompt
 from recon.agent.tool_schemas import ALL_TOOLS
 from recon.agent.tools import ToolContext, call_tool
 from recon.db import repo
@@ -80,10 +80,12 @@ def run_agent(
     run_id: str | None,
     month: str,
     max_turns: int = config.MAX_TURNS,
+    prompt_variant: str = "skill",
 ) -> AgentRunStats:
+    system_prompt, prompt_version = build_system_prompt(prompt_variant)
     actor = f"agent:{client.model}"
     ctx = ToolContext(
-        conn=conn, run_id=run_id, actor=actor, model=client.model, prompt_version=PROMPT_VERSION
+        conn=conn, run_id=run_id, actor=actor, model=client.model, prompt_version=prompt_version
     )
 
     messages: list[dict] = [
@@ -98,7 +100,7 @@ def run_agent(
 
     for _ in range(max_turns):
         stats.turns += 1
-        resp = client.create(system=SYSTEM_PROMPT, tools=ALL_TOOLS, messages=messages)
+        resp = client.create(system=system_prompt, tools=ALL_TOOLS, messages=messages)
         stats.input_tokens += resp.input_tokens
         stats.output_tokens += resp.output_tokens
         messages.append({"role": "assistant", "content": _response_to_content_blocks(resp)})
