@@ -192,6 +192,15 @@ def classify(
     except ValueError as exc:
         raise ToolError(f"unknown category {category!r}") from exc
 
+    if category_enum == Category.INTEREST_ACCRUAL:
+        # Belt and suspenders: tool_schemas already excludes this value from
+        # the enum the model sees, but a hand-crafted call (or an MCP
+        # client) could still pass it. It is drafted only by add-on 3's
+        # month-end close, by code, never through classify.
+        raise ToolError(
+            "interest_accrual is drafted automatically at month-end close, not via classify"
+        )
+
     if not repo.record_exists(conn, record_id):
         raise ToolError(f"record {record_id} does not exist")
     if repo.is_bank_matched(conn, record_id) or repo.is_gl_matched(conn, record_id):
@@ -267,7 +276,7 @@ def propose_entry(
 
     try:
         parsed_lines = parse_lines(lines)
-        validate_lines(parsed_lines)
+        validate_lines(parsed_lines, category=finding.category)
     except EntryValidationError as exc:
         raise ToolError("; ".join(exc.reasons)) from exc
 

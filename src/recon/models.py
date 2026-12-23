@@ -16,7 +16,13 @@ from recon.accounts import Account
 
 
 class Category(StrEnum):
-    """Every classification the agent (or the generator's answer key) can assign."""
+    """Every classification the agent (or the generator's answer key) can
+    assign, plus `interest_accrual` -- the one category the agent itself
+    can never choose (add-on 3's month-end close drafts it in code, with
+    actor `system:close`; `tool_schemas._CATEGORY_ENUM` and
+    `agent.tools.classify` both exclude/refuse it). See docs/addons/
+    03-month-end-close.md and docs/decisions.md.
+    """
 
     VALID_MATCH = "valid_match"
     OUTSTANDING_CHECK = "outstanding_check"
@@ -27,6 +33,7 @@ class Category(StrEnum):
     DUPLICATE_BOOK_ENTRY = "duplicate_book_entry"
     BANK_DUPLICATE_CHARGE = "bank_duplicate_charge"
     UNKNOWN_BANK_ITEM = "unknown_bank_item"
+    INTEREST_ACCRUAL = "interest_accrual"
 
 
 class Treatment(StrEnum):
@@ -48,7 +55,15 @@ TREATMENT: dict[Category, Treatment] = {
     Category.DUPLICATE_BOOK_ENTRY: Treatment.ENTRY,
     Category.BANK_DUPLICATE_CHARGE: Treatment.ESCALATE,
     Category.UNKNOWN_BANK_ITEM: Treatment.ESCALATE,
+    Category.INTEREST_ACCRUAL: Treatment.ENTRY,
 }
+
+# Categories whose entry must include a line on Cash (1000) -- every
+# bank-reconciliation entry category. `interest_accrual` is deliberately
+# excluded: the accrual (Dr 7100 Interest expense / Cr 2100 Interest
+# payable) never touches Cash by design (docs/addons/03-month-end-close.md).
+# `entries.validation.validate_lines` is category-aware because of this.
+CASH_LINE_REQUIRED: dict[Category, bool] = {c: c != Category.INTEREST_ACCRUAL for c in Category}
 
 
 class Decision(StrEnum):

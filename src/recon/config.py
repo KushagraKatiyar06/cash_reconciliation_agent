@@ -26,6 +26,10 @@ DATA_DIR = Path(os.environ.get("RECON_DATA_DIR", REPO_ROOT / "data"))
 RUNS_DIR = DATA_DIR / "runs"
 KEYS_DIR = DATA_DIR / "keys"
 EVALS_DIR = Path(os.environ.get("RECON_EVALS_DIR", REPO_ROOT / "runs" / "evals"))
+# Top-level, not under DATA_DIR: add-on 3's evidence folders are the thing a
+# scheduled CI run uploads as an artifact, not local scratch data -- see
+# docs/addons/03-month-end-close.md and .gitignore.
+EVIDENCE_DIR = Path(os.environ.get("RECON_EVIDENCE_DIR", REPO_ROOT / "evidence"))
 
 DEFAULT_MONTH = os.environ.get("RECON_MONTH", "2026-11")
 
@@ -75,6 +79,11 @@ def export_dir(seed: int) -> Path:
     (docs/addons/01-ingestion.md).
     """
     return DATA_DIR / "exports" / str(seed)
+
+
+def evidence_dir(period: str, run_id: str) -> Path:
+    """`evidence/<period>/<run_id>/` -- add-on 3 (docs/addons/03-month-end-close.md)."""
+    return EVIDENCE_DIR / period / run_id
 
 
 def ensure_dirs(seed: int) -> None:

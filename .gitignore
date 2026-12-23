@@ -1,5 +1,6 @@
 data/
 runs/
+evidence/
 .venv/
 __pycache__/
 *.pyc

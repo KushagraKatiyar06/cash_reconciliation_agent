@@ -1,0 +1,72 @@
+name: Month-end close (synthetic data)
+
+# Runs recon close end to end on synthetic data and uploads the evidence
+# folder. See docs/addons/03-month-end-close.md. This workflow never runs
+# `recon approve` -- nothing it produces is ever posted.
+
+on:
+  schedule:
+    # 06:00 UTC on the 1st of every month.
+    - cron: "0 6 1 * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: "Seed for synthetic data generation"
+        required: false
+        default: "1"
+      period:
+        description: "Statement month to close, YYYY-MM"
+        required: false
+        default: "2026-11"
+
+permissions:
+  contents: read
+
+jobs:
+  close:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Run tests
+        run: uv run pytest -q
+
+      - name: Lint
+        run: uv run ruff check . && uv run ruff format --check .
+
+      - name: Pick a provider (falls back to --no-agent if no key is configured)
+        id: provider
+        env:
+          HAS_NAVIGATOR_KEY: ${{ secrets.NAVIGATOR_TOOLKIT_API_KEY != '' }}
+          HAS_ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          if [ "$HAS_NAVIGATOR_KEY" = "true" ]; then
+            echo "args=--provider navigator" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_ANTHROPIC_KEY" = "true" ]; then
+            echo "args=--provider anthropic" >> "$GITHUB_OUTPUT"
+          else
+            echo "args=--no-agent" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run month-end close
+        env:
+          NAVIGATOR_TOOLKIT_API_KEY: ${{ secrets.NAVIGATOR_TOOLKIT_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          SEED="${{ github.event.inputs.seed || '1' }}"
+          PERIOD="${{ github.event.inputs.period || '2026-11' }}"
+          uv run recon close --period "$PERIOD" --seed "$SEED" ${{ steps.provider.outputs.args }}
+
+      - name: Upload evidence folder
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-${{ github.event.inputs.period || '2026-11' }}-seed${{ github.event.inputs.seed || '1' }}-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90

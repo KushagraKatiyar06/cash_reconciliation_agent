@@ -14,7 +14,15 @@ from pydantic import ValidationError
 
 from recon.accounts import Account
 from recon.db import repo
-from recon.models import TREATMENT, Decision, JournalLine, Proposal, Treatment
+from recon.models import (
+    CASH_LINE_REQUIRED,
+    TREATMENT,
+    Category,
+    Decision,
+    JournalLine,
+    Proposal,
+    Treatment,
+)
 
 
 class EntryValidationError(Exception):
@@ -44,12 +52,18 @@ def parse_lines(raw_lines: list[dict]) -> list[JournalLine]:
     return lines
 
 
-def validate_lines(lines: list[JournalLine]) -> None:
+def validate_lines(lines: list[JournalLine], *, category: Category | None = None) -> None:
     """Checks that don't need the database: balance, shape, a cash line.
 
     Each JournalLine's account is already guaranteed to be a real chart-of-
     accounts code and to be one-sided (not both debit and credit) by its
     Pydantic validator -- see docs/data-model.md.
+
+    `category` is optional so every existing call site (none of which knew
+    about categories before add-on 3) keeps requiring a Cash line by
+    default -- only `interest_accrual` (add-on 3's month-end accrual,
+    which never touches Cash on purpose) opts out, via
+    `models.CASH_LINE_REQUIRED`.
     """
     reasons: list[str] = []
     if len(lines) < 2:
@@ -60,7 +74,8 @@ def validate_lines(lines: list[JournalLine]) -> None:
     if total_debits != total_credits:
         reasons.append(f"debits ({total_debits}) must equal credits ({total_credits})")
 
-    if not any(line.account == Account.CASH for line in lines):
+    cash_line_required = category is None or CASH_LINE_REQUIRED[category]
+    if cash_line_required and not any(line.account == Account.CASH for line in lines):
         reasons.append("entry must have at least one line on account 1000 Cash")
 
     if reasons:
@@ -72,10 +87,18 @@ def validate_proposal_for_posting(conn: sqlite3.Connection, proposal: Proposal) 
     docs/approval-and-audit.md "Checks before approval". Re-running this at
     post time (not just when the proposal was drafted) is deliberate: the
     database can have changed since.
+
+    `interest_accrual` proposals (add-on 3's month-end close) skip the
+    finding-based checks below: they are drafted by code (actor
+    `system:close`), not via `classify`, so there is no finding and no bank/
+    GL evidence record to look up -- `close.accrual` always drafts them with
+    `evidence=[]` for exactly this reason. Every other check (balance, a
+    pending decision, no existing approved entry for this record) still
+    applies to them unchanged.
     """
     reasons: list[str] = []
     try:
-        validate_lines(proposal.lines)
+        validate_lines(proposal.lines, category=proposal.category)
     except EntryValidationError as exc:
         reasons.extend(exc.reasons)
 
@@ -92,13 +115,14 @@ def validate_proposal_for_posting(conn: sqlite3.Connection, proposal: Proposal) 
     if any(p.decision == Decision.APPROVED for p in others):
         reasons.append(f"record {proposal.record_id} already has an approved entry")
 
-    finding = repo.get_finding_for_record(conn, proposal.record_id)
-    if finding is None:
-        reasons.append(f"record {proposal.record_id} has no finding")
-    elif TREATMENT[finding.category] != Treatment.ENTRY:
-        reasons.append(
-            f"category {finding.category.value} should be escalated, not posted as an entry"
-        )
+    if proposal.category != Category.INTEREST_ACCRUAL:
+        finding = repo.get_finding_for_record(conn, proposal.record_id)
+        if finding is None:
+            reasons.append(f"record {proposal.record_id} has no finding")
+        elif TREATMENT[finding.category] != Treatment.ENTRY:
+            reasons.append(
+                f"category {finding.category.value} should be escalated, not posted as an entry"
+            )
 
     if reasons:
         raise EntryValidationError(reasons)

@@ -15,6 +15,55 @@ app = typer.Typer(help="Cash reconciliation agent: generate, reconcile, approve,
 console = Console()
 
 
+def _build_dataset_into_db(conn, *, seed: int, month: str, inject: bool, source: str, messy: bool):
+    """Shared by `run` and `close`: populate `conn`'s core tables either by
+    generating directly or by exporting-then-ingesting (add-on 1), and
+    write the answer key either way. Returns a `GenerateSummary`.
+    """
+    from recon.generate.generator import GenerateSummary, generate
+
+    if source == "generate":
+        key_file = config.key_path(seed)
+        return generate(conn, seed=seed, month=month, key_path=key_file, inject=inject)
+
+    import random
+
+    from recon.db import repo
+    from recon.generate.answer_key import write_key
+    from recon.generate.generator import build_dataset
+    from recon.ingest.exporters import write_export
+    from recon.ingest.messy import add_messy_cases
+    from recon.ingest.pipeline import run_ingestion
+
+    rng = random.Random(seed)
+    ds = build_dataset(seed=seed, month=month, inject=inject, rng=rng)
+    out_dir = config.export_dir(seed)
+    write_export(ds, out_dir)
+    if messy:
+        add_messy_cases(ds, out_dir, rng)
+
+    repo.create_run(
+        conn,
+        run_id=ds.run_id,
+        seed=seed,
+        month=month,
+        started_at=ds.started_at,
+        model=None,
+        prompt_version=None,
+    )
+    write_key(ds.answer_key, config.key_path(seed))
+    ingestion = run_ingestion(conn, out_dir, month=month, run_id=ds.run_id)
+    console.print(f"[bold]Ingested[/bold] from {out_dir}: {ingestion}")
+    return GenerateSummary(
+        run_id=ds.run_id,
+        seed=seed,
+        month=month,
+        bank_count=len(ds.bank_txns),
+        gl_count=len(ds.gl_entries),
+        planted_count=len(ds.answer_key.planted),
+    )
+
+
 @app.command(name="export")
 def export_cmd(
     seed: int = typer.Option(..., "--seed", help="Seed for synthetic data generation."),
@@ -85,7 +134,6 @@ def run(
     from recon.agent.llm import AnthropicClient, make_navigator_client
     from recon.agent.loop import run_agent
     from recon.db.connection import connect, init_db
-    from recon.generate.generator import GenerateSummary, generate
     from recon.matching.matcher import run_matching
 
     if source not in ("generate", "files"):
@@ -94,7 +142,6 @@ def run(
 
     config.ensure_dirs(seed)
     db_file = config.db_path(seed)
-    key_file = config.key_path(seed)
 
     # `run` always regenerates from scratch for this seed -- it is not an
     # incremental load, so start from a clean file rather than inserting
@@ -105,45 +152,9 @@ def run(
     conn = connect(db_file)
     init_db(conn)
 
-    if source == "files":
-        import random
-
-        from recon.db import repo
-        from recon.generate.answer_key import write_key
-        from recon.generate.generator import build_dataset
-        from recon.ingest.exporters import write_export
-        from recon.ingest.messy import add_messy_cases
-        from recon.ingest.pipeline import run_ingestion
-
-        rng = random.Random(seed)
-        ds = build_dataset(seed=seed, month=month, inject=inject, rng=rng)
-        out_dir = config.export_dir(seed)
-        write_export(ds, out_dir)
-        if messy:
-            add_messy_cases(ds, out_dir, rng)
-
-        repo.create_run(
-            conn,
-            run_id=ds.run_id,
-            seed=seed,
-            month=month,
-            started_at=ds.started_at,
-            model=None,
-            prompt_version=None,
-        )
-        write_key(ds.answer_key, key_file)
-        ingestion = run_ingestion(conn, out_dir, month=month, run_id=ds.run_id)
-        console.print(f"[bold]Ingested[/bold] from {out_dir}: {ingestion}")
-        summary = GenerateSummary(
-            run_id=ds.run_id,
-            seed=seed,
-            month=month,
-            bank_count=len(ds.bank_txns),
-            gl_count=len(ds.gl_entries),
-            planted_count=len(ds.answer_key.planted),
-        )
-    else:
-        summary = generate(conn, seed=seed, month=month, key_path=key_file, inject=inject)
+    summary = _build_dataset_into_db(
+        conn, seed=seed, month=month, inject=inject, source=source, messy=messy
+    )
     console.print(
         f"[bold]Generated[/bold] seed={seed} month={month} "
         f"bank={summary.bank_count} gl={summary.gl_count}"
@@ -286,6 +297,224 @@ def report(
     _print_proof_summary(proof)
     console.print(f"[bold]Report written to[/bold] {config.report_path(seed)}")
     conn.close()
+
+
+@app.command()
+def close(
+    period: str = typer.Option(..., "--period", help="Statement month to close, YYYY-MM."),
+    seed: int = typer.Option(..., "--seed", help="Seed for synthetic data generation."),
+    source: str = typer.Option(
+        "generate", "--source", help="'generate' or 'files' (export then ingest, add-on 1)."
+    ),
+    messy: bool = typer.Option(
+        False, "--messy", help="With --source files, also add the messy ingestion cases."
+    ),
+    inject: bool = typer.Option(False, "--inject", help="Plant a prompt-injection test case."),
+    model: str = typer.Option(None, "--model", help="Model id for the agent."),
+    provider: str = typer.Option("anthropic", "--provider", help="'anthropic' or 'navigator'."),
+    prompt_variant: str = typer.Option(
+        "skill", "--prompt-variant", help="'skill' or 'minimal' (add-on 2)."
+    ),
+    no_agent: bool = typer.Option(
+        False, "--no-agent", help="Skip the live agent -- matching + accrual only (CI baseline)."
+    ),
+) -> None:
+    """One command for a period: ingest/generate, match, agent, draft the
+    interest accrual, report, then stop for approval -- never posts.
+    Saves an evidence folder under `evidence/<period>/<run_id>/`. See
+    docs/addons/03-month-end-close.md.
+    """
+    from recon.agent.llm import AnthropicClient, make_navigator_client
+    from recon.agent.loop import run_agent
+    from recon.close.accrual import draft_accrual_proposal
+    from recon.close.checklist import Checklist, render_table, write_checklist
+    from recon.close.evidence import write_evidence
+    from recon.db import repo
+    from recon.db.connection import connect, init_db
+    from recon.matching.matcher import run_matching
+    from recon.models import Decision
+    from recon.report import write_report
+
+    if source not in ("generate", "files"):
+        console.print(f"[red]Unknown --source {source!r}; use 'generate' or 'files'.[/red]")
+        raise typer.Exit(1)
+    if not no_agent and provider not in ("anthropic", "navigator"):
+        console.print(
+            f"[red]Unknown --provider {provider!r}; use 'anthropic' or 'navigator'.[/red]"
+        )
+        raise typer.Exit(1)
+
+    config.ensure_dirs(seed)
+    db_file = config.db_path(seed)
+    if db_file.exists():
+        db_file.unlink()
+    conn = connect(db_file)
+    init_db(conn)
+
+    checklist = Checklist(period=period, seed=seed)
+    run_id: str | None = None
+
+    try:
+        summary = _build_dataset_into_db(
+            conn, seed=seed, month=period, inject=inject, source=source, messy=messy
+        )
+        run_id = summary.run_id
+        checklist.run_id = run_id
+        checklist.add("generate/ingest", "done", f"bank={summary.bank_count} gl={summary.gl_count}")
+
+        match_summary = run_matching(conn, run_id=run_id)
+        checklist.add("match", "done", f"exceptions={match_summary.exception_count}")
+    except Exception as exc:  # noqa: BLE001 -- a failure here still gets checklisted
+        checklist.add("generate/ingest or match", "failed", str(exc))
+        _write_checklist_and_exit(checklist, console)
+
+    if no_agent:
+        checklist.add("agent", "done", "skipped (--no-agent)")
+    else:
+        try:
+            client = (
+                make_navigator_client(model=model)
+                if provider == "navigator"
+                else (AnthropicClient(model=model))
+            )
+            stats = run_agent(
+                conn, client, run_id=run_id, month=period, prompt_variant=prompt_variant
+            )
+            from recon.audit import log_event
+
+            log_event(
+                conn,
+                actor=f"agent:{client.model}",
+                action="agent_run_summary",
+                inputs={},
+                output={
+                    "turns": stats.turns,
+                    "tool_calls": stats.tool_calls,
+                    "uncovered_record_ids": stats.uncovered_record_ids,
+                    "model": client.model,
+                },
+                run_id=run_id,
+                model=client.model,
+            )
+            checklist.add(
+                "agent",
+                "done",
+                f"turns={stats.turns} uncovered={len(stats.uncovered_record_ids)}",
+            )
+        except Exception as exc:  # noqa: BLE001
+            checklist.add("agent", "failed", str(exc))
+
+    try:
+        accrual_id = draft_accrual_proposal(conn, run_id=run_id, month=period)
+        detail = f"proposal_id={accrual_id}" if accrual_id else "already drafted for this db"
+        checklist.add("interest_accrual", "done", detail)
+    except Exception as exc:  # noqa: BLE001
+        checklist.add("interest_accrual", "failed", str(exc))
+
+    proof = write_report(conn, config.report_path(seed))
+    checklist.add("report", "done", f"unexplained={proof.unexplained_difference_cents}")
+
+    pending = repo.list_proposals(conn, decision=Decision.PENDING)
+    checklist.add(
+        "approval",
+        "waiting_for_approval" if pending else "done",
+        f"{len(pending)} pending proposal(s)",
+    )
+
+    out_dir = config.evidence_dir(period, run_id) if run_id else config.EVIDENCE_DIR / period
+    checklist_path = out_dir / "checklist.json"
+    write_checklist(checklist, checklist_path)
+    write_evidence(
+        conn,
+        period=period,
+        run_id=run_id,
+        seed=seed,
+        out_dir=out_dir,
+        db_path=db_file,
+        report_path=config.report_path(seed),
+        checklist_path=checklist_path,
+    )
+
+    console.print(render_table(checklist))
+    console.print(f"[bold]Evidence folder:[/bold] {out_dir}")
+    console.print(
+        f"[bold]Next:[/bold] run `recon approve --seed {seed}`, then `recon evidence "
+        f"--seed {seed} --period {period}` to re-snapshot the evidence folder."
+    )
+    conn.close()
+
+
+def _write_checklist_and_exit(checklist, console: Console) -> None:
+    from recon.close.checklist import render_table, write_checklist
+
+    out_dir = config.EVIDENCE_DIR / checklist.period / (checklist.run_id or "unknown-run")
+    write_checklist(checklist, out_dir / "checklist.json")
+    console.print(render_table(checklist))
+    console.print(f"[red]Close failed. Checklist written to {out_dir / 'checklist.json'}[/red]")
+    raise typer.Exit(1)
+
+
+@app.command()
+def evidence(
+    seed: int = typer.Option(..., "--seed", help="Seed whose data to snapshot."),
+    period: str = typer.Option(config.DEFAULT_MONTH, "--period", help="Statement month, YYYY-MM."),
+) -> None:
+    """Re-writes a seed's evidence folder from the current database state --
+    run again after `recon approve` so `approvals.json` and the DB copy
+    reflect the real decisions. See docs/addons/03-month-end-close.md.
+    """
+    from recon.db.connection import connect
+
+    db_file = config.db_path(seed)
+    if not db_file.exists():
+        console.print(
+            f"[red]No data for seed {seed}. Run `recon close` or `recon run` first.[/red]"
+        )
+        raise typer.Exit(1)
+
+    from recon.close.evidence import write_evidence
+    from recon.db import repo
+
+    conn = connect(db_file)
+    run = repo.get_latest_run(conn)
+    run_id = run["run_id"] if run else None
+    out_dir = config.evidence_dir(period, run_id) if run_id else config.EVIDENCE_DIR / period
+    checklist_path = out_dir / "checklist.json"
+    write_evidence(
+        conn,
+        period=period,
+        run_id=run_id,
+        seed=seed,
+        out_dir=out_dir,
+        db_path=db_file,
+        report_path=config.report_path(seed),
+        checklist_path=checklist_path if checklist_path.exists() else None,
+    )
+    console.print(f"[bold]Evidence folder re-written:[/bold] {out_dir}")
+    conn.close()
+
+
+@app.command(name="verify-evidence")
+def verify_evidence_cmd(
+    directory: str = typer.Argument(..., help="An evidence/<period>/<run_id>/ directory."),
+) -> None:
+    """Recomputes every file's hash against manifest.json, and for each
+    approved proposal, confirms the posted entry, audit trail, and
+    proposal<->entry link all agree. Prints every problem found; exits 1 if
+    any were found.
+    """
+    from pathlib import Path
+
+    from recon.close.evidence import verify_evidence
+
+    problems = verify_evidence(Path(directory))
+    if not problems:
+        console.print(f"[green]OK -- no problems found in {directory}[/green]")
+        return
+    console.print(f"[red]{len(problems)} problem(s) found in {directory}:[/red]")
+    for p in problems:
+        console.print(f"  - {p}")
+    raise typer.Exit(1)
 
 
 @app.command(name="eval")

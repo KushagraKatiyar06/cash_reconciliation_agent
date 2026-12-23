@@ -11,7 +11,11 @@ from __future__ import annotations
 from recon.accounts import Account
 from recon.models import Category
 
-_CATEGORY_ENUM = [c.value for c in Category]
+# interest_accrual is excluded on purpose: it's drafted automatically by
+# add-on 3's month-end close (code computes the amount), never chosen by
+# the agent -- see docs/addons/03-month-end-close.md and
+# agent.tools.classify's matching runtime refusal.
+_CATEGORY_ENUM = [c.value for c in Category if c != Category.INTEREST_ACCRUAL]
 _ACCOUNT_ENUM = [a.value for a in Account]
 
 LIST_EXCEPTIONS = {
