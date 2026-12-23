@@ -16,10 +16,10 @@ from pathlib import Path
 
 from recon.accounts import Account
 from recon.audit import log_event
+from recon.dates import month_bounds
 from recon.db import repo
 from recon.generate.answer_key import AnswerKey, CollisionPair, PlantedProblem, write_key
 from recon.generate.clean import make_clean_pairs
-from recon.generate.dates import month_bounds
 from recon.generate.drafts import BankDraft, GLDraft
 from recon.generate.plant import plant_all
 from recon.models import BankTxn, Category, GLSource, JournalLine, Treatment

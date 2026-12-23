@@ -82,9 +82,37 @@ def run(
 
 
 @app.command()
-def approve() -> None:
-    """Review pending proposals and approve/reject them. (Added in Phase 6.)"""
-    console.print("[yellow]Not implemented yet -- see docs/build-plan.md Phase 6.[/yellow]")
+def approve(
+    seed: int = typer.Option(..., "--seed", help="Seed whose proposals to review."),
+    user: str = typer.Option(None, "--user", help="Defaults to the OS username."),
+    proposal_id: int = typer.Option(None, "--id", help="Decide one proposal non-interactively."),
+    decision: str = typer.Option(None, "--decision", help="'approve' or 'reject', with --id."),
+    note: str = typer.Option(None, "--note", help="Required with --id."),
+) -> None:
+    """Review pending proposals and approve/reject them. This is the only
+    command that posts to the ledger, and it is never run by the agent.
+    """
+    from recon.approve import default_user, run_interactive, run_single_decision
+    from recon.db.connection import connect
+
+    db_file = config.db_path(seed)
+    if not db_file.exists():
+        console.print(f"[red]No data for seed {seed}. Run `recon run --seed {seed}` first.[/red]")
+        raise typer.Exit(1)
+
+    conn = connect(db_file)
+    actor_user = user or default_user()
+
+    if proposal_id is not None:
+        if decision is None or note is None:
+            console.print("[red]--id requires both --decision and --note.[/red]")
+            raise typer.Exit(1)
+        run_single_decision(
+            conn, user=actor_user, proposal_id=proposal_id, decision=decision, note=note
+        )
+    else:
+        run_interactive(conn, user=actor_user)
+    conn.close()
 
 
 @app.command()

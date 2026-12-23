@@ -13,8 +13,8 @@ import random
 from datetime import timedelta
 
 from recon.accounts import Account
+from recon.dates import month_bounds
 from recon.generate.clean import CleanResult
-from recon.generate.dates import month_bounds
 from recon.generate.drafts import BankDraft, GLDraft, PlantedProblemDraft
 from recon.models import Category, JournalLine, Treatment
 
@@ -483,7 +483,7 @@ def plant_unknown_bank_items(
 
 
 def _lagged_dates(rng: random.Random, start, end, max_lag: int = 3):
-    from recon.generate.dates import random_date_with_lag
+    from recon.dates import random_date_with_lag
 
     return random_date_with_lag(rng, start, end, max_lag=max_lag)
 

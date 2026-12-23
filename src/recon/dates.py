@@ -1,4 +1,6 @@
-"""Date helpers shared by clean.py and plant.py."""
+"""Date helpers. `month_bounds`/`clamp` are used anywhere a statement month's
+first/last day matters (the generator, and posting an adjustment entry dated
+the period's month end); `random_date_with_lag` is generator-specific."""
 
 from __future__ import annotations
 

@@ -116,6 +116,7 @@ class Finding(BaseModel):
 
 class Proposal(BaseModel):
     id: int | None = None
+    run_id: str | None = None
     record_id: str
     category: Category
     evidence: list[str]

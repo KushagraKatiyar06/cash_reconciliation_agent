@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from recon.accounts import Account
-from recon.generate.dates import clamp, month_bounds, random_date_with_lag
+from recon.dates import clamp, month_bounds, random_date_with_lag
 from recon.generate.drafts import BankDraft, GLDraft
 from recon.models import JournalLine
 

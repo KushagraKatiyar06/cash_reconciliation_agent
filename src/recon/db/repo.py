@@ -51,6 +51,14 @@ def create_run(
     conn.commit()
 
 
+def get_run(conn: sqlite3.Connection, run_id: str) -> dict | None:
+    row = conn.execute(
+        "SELECT run_id, seed, month, started_at, model, prompt_version FROM run WHERE run_id = ?",
+        (run_id,),
+    ).fetchone()
+    return dict(row) if row else None
+
+
 # ---------------------------------------------------------------------------
 # statement
 # ---------------------------------------------------------------------------

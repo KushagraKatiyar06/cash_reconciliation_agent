@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+from recon.dates import month_bounds
 from recon.db import repo
 from recon.db.connection import connect, init_db
 from recon.generate.answer_key import read_key
-from recon.generate.dates import month_bounds
 from recon.generate.generator import generate
 from recon.generate.plant import PLANT_COUNTS
 
