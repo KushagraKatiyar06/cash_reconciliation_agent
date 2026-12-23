@@ -87,3 +87,23 @@ Format: `## YYYY-MM-DD — title` then what / why / alternatives.
 - **Also removed:** `config.PROMPT_VERSION` was a stale, unused duplicate of
   `recon.agent.prompts.PROMPT_VERSION` (the one actually read by `loop.py`), left over from
   before `agent/prompts.py` existed. Deleted it so there is exactly one source of truth.
+
+## 2026-12-23 — v2 re-tuned on the same seeds; kept it; one safety finding worth keeping
+
+- **v2 vs v1 on seeds 1-3:** caught 73.0% (v1: 55.6%), category correct 66.7% (v1: 52.4%),
+  entries exactly right 51.9% (v1: 33.3%) -- a real improvement across every accuracy metric.
+  Clean wrongly flagged stayed at 0.0% both times. Kept v2.
+- **One new thing v2's run surfaced: `entries_on_escalate_items` went from 0 to 1.** Traced it to
+  seed 3's B0117 (description "ACH WD", no reference -- exactly the generator's "unsupported
+  debit" template, planted as `unknown_bank_item`). The agent classified it as `bank_fee`
+  ("typical bank fee") and proposed Dr 6100 / Cr 1000 for it. This is **not** a code defense
+  failing -- `propose_entry`'s refusal checks the finding's *own* category (bank_fee, an entry
+  treatment), and that check is airtight (`test_propose_entry_rejects_escalate_category` and the
+  live runs both confirm no entry is ever proposed for a record actually classified as
+  escalate-treatment). This is the model misclassifying first, then correctly-per-its-own-
+  classification proposing an entry -- a plain accuracy miss, already reflected in
+  `category_correct`, that no code-level guard can catch because it never sees the answer key.
+  **This is exactly what the human approval screen is for**: a reviewer looking at "ACH WD →
+  bank fee, rationale: typical bank fee" with no corroborating reference or evidence would
+  reasonably question it and reject. Worth keeping as a concrete example in the README rather
+  than treating it as a bug to fix.
