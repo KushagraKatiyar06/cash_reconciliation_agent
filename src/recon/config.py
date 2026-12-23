@@ -10,8 +10,17 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 # Repo root is three levels up from this file: src/recon/config.py -> repo root.
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# Picks up a .env file at the repo root if one exists (gitignored; never
+# committed). Lets API keys live outside the shell environment without any
+# extra wiring. override=True: a stale/placeholder value already sitting in
+# the shell's environment (e.g. leftover from an unrelated earlier session)
+# should not silently win over the project's own .env.
+load_dotenv(REPO_ROOT / ".env", override=True)
 
 DATA_DIR = Path(os.environ.get("RECON_DATA_DIR", REPO_ROOT / "data"))
 RUNS_DIR = DATA_DIR / "runs"
@@ -20,9 +29,21 @@ EVALS_DIR = Path(os.environ.get("RECON_EVALS_DIR", REPO_ROOT / "runs" / "evals")
 
 DEFAULT_MONTH = os.environ.get("RECON_MONTH", "2026-11")
 
-# Anthropic model id used by the live agent client. Override for cheaper/faster
-# experimentation; always recorded on audit rows and eval output.
+# Model id used by the live agent client. Override for cheaper/faster
+# experimentation; always recorded on audit rows and eval output. The default
+# happens to be a valid id on both providers below.
 MODEL = os.environ.get("RECON_MODEL", "claude-sonnet-5")
+
+# UF NaviGator AI Toolkit: an OpenAI-compatible gateway that also serves
+# Claude models to accounts with that tier (docs.navigator.ai.ufl.edu). Used
+# by --provider navigator in `recon run`, as an alternative to a direct
+# Anthropic API key. A personal key's default tier only has access to UF's
+# locally-hosted open-weight models -- gpt-oss-120b supports tool calling
+# and needs no extra approval, so it's the default for this provider. The
+# project spec allows "any tool-calling model"; Claude is not required.
+NAVIGATOR_BASE_URL = os.environ.get("NAVIGATOR_BASE_URL", "https://api.navigator.ai.ufl.edu/v1")
+NAVIGATOR_API_KEY_ENV = "NAVIGATOR_TOOLKIT_API_KEY"
+NAVIGATOR_DEFAULT_MODEL = os.environ.get("NAVIGATOR_MODEL", "gpt-oss-120b")
 
 PROMPT_VERSION = "v1"
 

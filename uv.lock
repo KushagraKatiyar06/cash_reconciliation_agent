@@ -257,6 +257,23 @@ wheels = [
 ]
 
 [[package]]
+name = "openai"
+version = "3.76.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "anyio" },
+    { name = "httpx2" },
+    { name = "jiter" },
+    { name = "pydantic" },
+    { name = "sniffio" },
+    { name = "typing-extensions" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/64/d7/68cd40db32cd7132c555bc0260d2f210357fafb6d7484d4669cd243666b1/openai-3.76.0.tar.gz", hash = "sha256:a369cbec214472870cc821f3bac0129cfeee22d2bced4bd1575618ae221c566e", size = 2805081, upload-time = "2026-12-23T00:38:06.826Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f5/79/3b6843eee0bebc92399a84899f3400a78a297ac666fe91d29389f2ef3655/openai-3.76.0-py3-none-any.whl", hash = "sha256:f5033f2a1b96336c588a2ff50c121f64a25720a911055cd26fe1b6ac74fbe8b7", size = 2813509, upload-time = "2026-12-23T00:38:04.358Z" },
+]
+
+[[package]]
 name = "opentelemetry-api"
 version = "1.46.2"
 source = { registry = "https://pypi.org/simple" }
@@ -436,12 +453,23 @@ wheels = [
 ]
 
 [[package]]
+name = "python-dotenv"
+version = "1.2.4"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/74/26/2fbeedb218a787a5eea551c7532cac4e009f83d689dd2faa0d0353473f86/python_dotenv-1.2.4.tar.gz", hash = "sha256:f0d53e69935a851c0dcc78f3ab7aaccd8cabef0b92382b576b824212902873c0", size = 60824, upload-time = "2026-10-01T05:36:10Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/60/d1/38f3a3405989a89ac18390803e70c6ad7c7760da4f9b83cbeca0c44a0c72/python_dotenv-1.2.4-py3-none-any.whl", hash = "sha256:42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc", size = 23266, upload-time = "2026-10-01T05:36:08.633Z" },
+]
+
+[[package]]
 name = "recon"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "anthropic" },
+    { name = "openai" },
     { name = "pydantic" },
+    { name = "python-dotenv" },
     { name = "rich" },
     { name = "typer" },
 ]
@@ -455,7 +483,9 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "anthropic", specifier = ">=2.25.0" },
+    { name = "openai", specifier = ">=3.76.0" },
     { name = "pydantic", specifier = ">=2.14.4" },
+    { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "rich", specifier = ">=15.0.0" },
     { name = "typer", specifier = ">=0.29.5" },
 ]

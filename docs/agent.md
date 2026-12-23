@@ -82,10 +82,18 @@ class LLMClient(Protocol):
     def create(self, *, system: str, tools: list[dict], messages: list[dict]) -> LLMResponse: ...
 ```
 
-- `AnthropicClient` — wraps the SDK, maps responses into a small `LLMResponse`
+- `AnthropicClient` — wraps the Anthropic SDK, maps responses into a small `LLMResponse`
   (content blocks, stop_reason, usage).
+- `OpenAICompatibleClient` — talks to any OpenAI-chat-completions-compatible gateway instead
+  (e.g. UF's NaviGator AI Toolkit, which also serves Claude to accounts with that tier). Three
+  pure, independently-tested functions do the translation: `_tools_to_openai`,
+  `_messages_to_openai` (one Anthropic `tool_result` message can expand into several OpenAI
+  `tool` messages), `_response_from_openai`. `make_navigator_client()` is the UF-specific
+  constructor, reading `NAVIGATOR_TOOLKIT_API_KEY` and defaulting to `gpt-oss-120b` (a personal
+  key's tier doesn't include Claude; the spec allows "any tool-calling model"). Selected via
+  `recon run --provider navigator`.
 - `ScriptedClient` — returns a pre-written list of `LLMResponse`s. Used by all unit tests and
-  for a fully offline demo. Never imports the SDK.
+  for a fully offline demo. Never imports either SDK.
 
 ## Tests
 

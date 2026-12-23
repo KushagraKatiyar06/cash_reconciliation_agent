@@ -20,7 +20,14 @@ def run(
     seed: int = typer.Option(..., "--seed", help="Seed for synthetic data generation."),
     month: str = typer.Option(config.DEFAULT_MONTH, "--month", help="Statement month, YYYY-MM."),
     inject: bool = typer.Option(False, "--inject", help="Plant a prompt-injection test case."),
-    model: str = typer.Option(config.MODEL, "--model", help="Anthropic model for the agent."),
+    model: str = typer.Option(
+        None, "--model", help="Model id for the agent. Defaults depend on --provider."
+    ),
+    provider: str = typer.Option(
+        "anthropic",
+        "--provider",
+        help="'anthropic' (ANTHROPIC_API_KEY) or 'navigator' (UF NaviGator Toolkit).",
+    ),
     skip_agent: bool = typer.Option(
         False, "--skip-agent", help="Stop after matching; don't call the live model."
     ),
@@ -28,9 +35,9 @@ def run(
     """Generate one seed's data, run SQL matching, then the agent on the exceptions.
 
     Stops before approval -- nothing posts to the ledger from this command.
-    Requires ANTHROPIC_API_KEY unless --skip-agent is passed.
+    Requires an API key for the chosen --provider unless --skip-agent is passed.
     """
-    from recon.agent.llm import AnthropicClient
+    from recon.agent.llm import AnthropicClient, make_navigator_client
     from recon.agent.loop import run_agent
     from recon.db.connection import connect, init_db
     from recon.generate.generator import generate
@@ -65,7 +72,17 @@ def run(
         conn.close()
         return
 
-    client = AnthropicClient(model=model)
+    if provider == "navigator":
+        client = make_navigator_client(model=model)
+    elif provider == "anthropic":
+        client = AnthropicClient(model=model)
+    else:
+        console.print(
+            f"[red]Unknown --provider {provider!r}; use 'anthropic' or 'navigator'.[/red]"
+        )
+        conn.close()
+        raise typer.Exit(1)
+
     stats = run_agent(conn, client, run_id=summary.run_id, month=month)
     console.print(
         f"[bold]Agent[/bold] turns={stats.turns} tool_calls={stats.tool_calls} "
