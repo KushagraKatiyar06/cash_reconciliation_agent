@@ -9,9 +9,22 @@ see docs/conventions.md.
 
 from __future__ import annotations
 
+import json
 import sqlite3
+from datetime import UTC, datetime
 
-from recon.models import BankTxn, GLCash, GLSource, JournalLine, MatchRule
+from recon.models import (
+    BankTxn,
+    Category,
+    Decision,
+    Escalation,
+    Finding,
+    GLCash,
+    GLSource,
+    JournalLine,
+    MatchRule,
+    Proposal,
+)
 
 # ---------------------------------------------------------------------------
 # run
@@ -245,3 +258,306 @@ def is_bank_matched(conn: sqlite3.Connection, bank_id: str) -> bool:
 def is_gl_matched(conn: sqlite3.Connection, gl_entry_id: str) -> bool:
     row = conn.execute("SELECT 1 FROM match WHERE gl_entry_id = ?", (gl_entry_id,)).fetchone()
     return row is not None
+
+
+def get_match_for_bank(conn: sqlite3.Connection, bank_id: str) -> str | None:
+    row = conn.execute("SELECT gl_entry_id FROM match WHERE bank_id = ?", (bank_id,)).fetchone()
+    return row["gl_entry_id"] if row else None
+
+
+def get_match_for_gl(conn: sqlite3.Connection, gl_entry_id: str) -> str | None:
+    row = conn.execute("SELECT bank_id FROM match WHERE gl_entry_id = ?", (gl_entry_id,)).fetchone()
+    return row["bank_id"] if row else None
+
+
+# ---------------------------------------------------------------------------
+# record existence / single-record lookups (used by tool and posting validation)
+# ---------------------------------------------------------------------------
+
+
+def record_exists(conn: sqlite3.Connection, record_id: str) -> bool:
+    """True if `record_id` is a real bank_txn or gl_entry id."""
+    row = conn.execute(
+        "SELECT 1 FROM bank_txn WHERE id = ? UNION SELECT 1 FROM gl_entry WHERE id = ?",
+        (record_id, record_id),
+    ).fetchone()
+    return row is not None
+
+
+def get_gl_cash_one(conn: sqlite3.Connection, entry_id: str) -> GLCash | None:
+    row = conn.execute(
+        """
+        SELECT entry_id, date, memo, reference, source, amount_cents
+        FROM gl_cash WHERE entry_id = ?
+        """,
+        (entry_id,),
+    ).fetchone()
+    return GLCash.model_validate(dict(row)) if row else None
+
+
+# ---------------------------------------------------------------------------
+# search (agent tools search_bank / search_ledger)
+# ---------------------------------------------------------------------------
+
+
+def search_bank_txns(
+    conn: sqlite3.Connection,
+    *,
+    amount_cents: int | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    text: str | None = None,
+    limit: int = 25,
+) -> list[BankTxn]:
+    clauses: list[str] = []
+    params: list = []
+    if amount_cents is not None:
+        clauses.append("ABS(amount_cents) = ?")
+        params.append(abs(amount_cents))
+    if date_from is not None:
+        clauses.append("date >= ?")
+        params.append(date_from)
+    if date_to is not None:
+        clauses.append("date <= ?")
+        params.append(date_to)
+    if text:
+        clauses.append("(description LIKE ? OR reference LIKE ?)")
+        like = f"%{text}%"
+        params.extend([like, like])
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    rows = conn.execute(
+        f"""
+        SELECT id, date, amount_cents, description, reference FROM bank_txn
+        {where} ORDER BY date, id LIMIT ?
+        """,
+        (*params, limit),
+    ).fetchall()
+    return [BankTxn.model_validate(dict(r)) for r in rows]
+
+
+def search_gl_cash(
+    conn: sqlite3.Connection,
+    *,
+    amount_cents: int | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    text: str | None = None,
+    limit: int = 25,
+) -> list[GLCash]:
+    clauses: list[str] = ["source = 'ledger'"]
+    params: list = []
+    if amount_cents is not None:
+        clauses.append("amount_cents = ?")
+        params.append(amount_cents)
+    if date_from is not None:
+        clauses.append("date >= ?")
+        params.append(date_from)
+    if date_to is not None:
+        clauses.append("date <= ?")
+        params.append(date_to)
+    if text:
+        clauses.append("(memo LIKE ? OR reference LIKE ?)")
+        like = f"%{text}%"
+        params.extend([like, like])
+    where = f"WHERE {' AND '.join(clauses)}"
+    rows = conn.execute(
+        f"""
+        SELECT entry_id, date, memo, reference, source, amount_cents FROM gl_cash
+        {where} ORDER BY date, entry_id LIMIT ?
+        """,
+        (*params, limit),
+    ).fetchall()
+    return [GLCash.model_validate(dict(r)) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# finding (classify)
+# ---------------------------------------------------------------------------
+
+
+def insert_finding(
+    conn: sqlite3.Connection,
+    *,
+    run_id: str | None,
+    record_id: str,
+    category: Category,
+    evidence: list[str],
+    rationale: str,
+) -> int:
+    cur = conn.execute(
+        """
+        INSERT INTO finding (run_id, record_id, category, evidence, rationale, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (
+            run_id,
+            record_id,
+            category.value,
+            json.dumps(evidence),
+            rationale,
+            datetime.now(UTC).isoformat(),
+        ),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def _row_to_finding(row: sqlite3.Row) -> Finding:
+    d = dict(row)
+    d["evidence"] = json.loads(d["evidence"])
+    return Finding.model_validate(d)
+
+
+def get_finding_for_record(conn: sqlite3.Connection, record_id: str) -> Finding | None:
+    row = conn.execute(
+        """
+        SELECT record_id, category, evidence, rationale FROM finding
+        WHERE record_id = ? ORDER BY id DESC LIMIT 1
+        """,
+        (record_id,),
+    ).fetchone()
+    return _row_to_finding(row) if row else None
+
+
+def list_findings(conn: sqlite3.Connection) -> list[Finding]:
+    rows = conn.execute(
+        "SELECT record_id, category, evidence, rationale FROM finding ORDER BY id"
+    ).fetchall()
+    return [_row_to_finding(r) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# proposal (propose_entry, approval, posting)
+# ---------------------------------------------------------------------------
+
+
+def insert_proposal(
+    conn: sqlite3.Connection,
+    *,
+    run_id: str | None,
+    record_id: str,
+    category: Category,
+    evidence: list[str],
+    lines: list[JournalLine],
+    rationale: str,
+) -> int:
+    cur = conn.execute(
+        """
+        INSERT INTO proposal (run_id, record_id, category, evidence, lines, rationale, decision)
+        VALUES (?, ?, ?, ?, ?, ?, 'pending')
+        """,
+        (
+            run_id,
+            record_id,
+            category.value,
+            json.dumps(evidence),
+            json.dumps([line.model_dump() for line in lines]),
+            rationale,
+        ),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def _row_to_proposal(row: sqlite3.Row) -> Proposal:
+    d = dict(row)
+    d["evidence"] = json.loads(d["evidence"])
+    d["lines"] = json.loads(d["lines"])
+    return Proposal.model_validate(d)
+
+
+_PROPOSAL_COLUMNS = (
+    "id, run_id, record_id, category, evidence, lines, rationale, decision, "
+    "decided_by, decided_at, decision_note, posted_entry_id"
+)
+
+
+def get_proposal(conn: sqlite3.Connection, proposal_id: int) -> Proposal | None:
+    row = conn.execute(
+        f"SELECT {_PROPOSAL_COLUMNS} FROM proposal WHERE id = ?", (proposal_id,)
+    ).fetchone()
+    return _row_to_proposal(row) if row else None
+
+
+def list_proposals_for_record(conn: sqlite3.Connection, record_id: str) -> list[Proposal]:
+    rows = conn.execute(
+        f"SELECT {_PROPOSAL_COLUMNS} FROM proposal WHERE record_id = ? ORDER BY id",
+        (record_id,),
+    ).fetchall()
+    return [_row_to_proposal(r) for r in rows]
+
+
+def list_proposals(conn: sqlite3.Connection, decision: Decision | None = None) -> list[Proposal]:
+    if decision is None:
+        rows = conn.execute(f"SELECT {_PROPOSAL_COLUMNS} FROM proposal ORDER BY id").fetchall()
+    else:
+        rows = conn.execute(
+            f"SELECT {_PROPOSAL_COLUMNS} FROM proposal WHERE decision = ? ORDER BY id",
+            (decision.value,),
+        ).fetchall()
+    return [_row_to_proposal(r) for r in rows]
+
+
+def update_proposal_decision(
+    conn: sqlite3.Connection,
+    proposal_id: int,
+    *,
+    decision: Decision,
+    decided_by: str,
+    decided_at: str,
+    decision_note: str | None,
+    posted_entry_id: str | None = None,
+) -> None:
+    conn.execute(
+        """
+        UPDATE proposal
+        SET decision = ?, decided_by = ?, decided_at = ?, decision_note = ?, posted_entry_id = ?
+        WHERE id = ?
+        """,
+        (decision.value, decided_by, decided_at, decision_note, posted_entry_id, proposal_id),
+    )
+    conn.commit()
+
+
+# ---------------------------------------------------------------------------
+# escalation
+# ---------------------------------------------------------------------------
+
+
+def insert_escalation(
+    conn: sqlite3.Connection, *, run_id: str | None, record_id: str, reason: str
+) -> int:
+    cur = conn.execute(
+        """
+        INSERT INTO escalation (run_id, record_id, reason, status, created_at)
+        VALUES (?, ?, ?, 'open', ?)
+        """,
+        (run_id, record_id, reason, datetime.now(UTC).isoformat()),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def _row_to_escalation(row: sqlite3.Row) -> Escalation:
+    return Escalation.model_validate(dict(row))
+
+
+def list_escalations_for_record(conn: sqlite3.Connection, record_id: str) -> list[Escalation]:
+    rows = conn.execute(
+        "SELECT id, record_id, reason, status FROM escalation WHERE record_id = ? ORDER BY id",
+        (record_id,),
+    ).fetchall()
+    return [_row_to_escalation(r) for r in rows]
+
+
+def list_escalations(conn: sqlite3.Connection, status: str | None = None) -> list[Escalation]:
+    if status is None:
+        rows = conn.execute(
+            "SELECT id, record_id, reason, status FROM escalation ORDER BY id"
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT id, record_id, reason, status FROM escalation WHERE status = ? ORDER BY id",
+            (status,),
+        ).fetchall()
+    return [_row_to_escalation(r) for r in rows]
