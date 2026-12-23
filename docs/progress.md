@@ -5,7 +5,7 @@ Update when a phase's checkpoint passes (tests green, ruff clean, committed).
 | Phase | Status | Notes |
 | --- | --- | --- |
 | 0 Scaffold | done | uv project, package tree, config/money/accounts/models, CLI stub, tests green |
-| 1 Database and audit | not started | |
+| 1 Database and audit | done | schema.sql (tables, gl_cash view, append-only triggers), connection.py, repo.py, audit.py; test_append_only.py green |
 | 2 Generator and answer key | not started | |
 | 3 SQL matching | not started | |
 | 4 Validation and tools | not started | |
