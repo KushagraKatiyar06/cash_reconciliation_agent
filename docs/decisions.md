@@ -107,3 +107,29 @@ Format: `## YYYY-MM-DD — title` then what / why / alternatives.
   bank fee, rationale: typical bank fee" with no corroborating reference or evidence would
   reasonably question it and reject. Worth keeping as a concrete example in the README rather
   than treating it as a bug to fix.
+
+## 2026-12-23 - Final held-out report run: 8 of 10 seeds (seeds 12-13 excluded)
+
+- Ran `recon eval --seeds 4-13` (prompt v2, gpt-oss-120b via UF Navigator) for the real,
+  spec-required held-out numbers. It was killed once by the harness itself for low system
+  memory while idle (not a bug in this codebase; seeds 4-5 were preserved thanks to the
+  incremental-write resilience added earlier) and restarted from scratch.
+- On the full restart, seeds 4-11 completed; seeds 12 and 13 both failed immediately and
+  identically on the very first request, twice (once in the main run, once on an isolated
+  retry): `Error code: 401 - Authentication Error, ERROR: out of memory DETAIL: Failed on
+  request of size ... in memory context "MessageContext"/"printtup"`. The "401" label is
+  misleading -- the actual error text is a Postgres out-of-memory error, almost certainly from
+  the gateway's own backing database (used for its request logging / rate-limiting), not a real
+  authentication failure and not anything in this codebase. Immediate + identical + twice
+  pointed to a persistent resource issue on the gateway's side rather than something a third
+  retry would fix, so seeds 12-13 were left out rather than chased further.
+- **Final reported numbers: n=8 (seeds 4-11).** Aggregate: planted caught 77.4% (target >=95%),
+  category correct 70.8% (>=90%), entries exactly right 38.9% (>=90%), clean wrongly flagged
+  0.0% (<2%, beat the 1.3% baseline), entries on escalate items 3/8 seeds (target 0 -- see the
+  tuning entry above; traced to misclassification, not a code defense gap), entries posted
+  without approval 0/8 seeds (target 0). 7.07M input tokens, 622K output tokens, ~52 minutes
+  wall time for the 8 seeds. Full per-seed numbers are in the README's "Eval results" section
+  and in `runs/evals/` (the timestamped JSON this run wrote).
+- Three runs (turns=80) hit the MAX_TURNS ceiling outright rather than giving up via nudges --
+  consistent with this model sometimes not converging within the turn budget at all, as opposed
+  to recognizing it's stuck and stopping gracefully.

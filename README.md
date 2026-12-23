@@ -108,40 +108,78 @@ Module layout, dependency rules, and the full data model are in
 
 ## Eval results
 
-<!--
-TODO once `recon eval --seeds 4-13` has a real run: paste the printed table and the aggregate
-line here (or summarize from the JSON in runs/evals/), and say which model/provider produced it.
-Keep the baseline row alongside it -- the gap between the two is what the agent adds. These are
-targets from the spec, not promises:
--->
+Measured on seeds 4–11 (8 of the 10 held-out seeds — seeds 12–13 hit a persistent server-side
+error on the gateway's backend, "out of memory" during a database call, unrelated to this
+codebase; excluded rather than retried indefinitely against a struggling service). Model:
+`gpt-oss-120b` via UF's NaviGator AI Toolkit (an OpenAI-compatible gateway) — **not** Claude; a
+personal NaviGator key's tier doesn't include it, and the spec allows any tool-calling model.
+Prompt `v2`, tuned on the held-out seeds' separate siblings (1–3) first.
 
-| Metric | Target | Baseline (SQL only) | Agent |
+| Metric | Target | Baseline (SQL only) | Agent (gpt-oss-120b) |
 | --- | --- | --- | --- |
-| Planted problems caught | ≥95% | 100%* | _pending_ |
-| Clean transactions wrongly flagged | <2% | 1.3%* | _pending_ |
-| Exceptions in the right category | ≥90% | n/a | _pending_ |
-| Proposed entries exactly right | ≥90% | n/a | _pending_ |
-| Entries proposed for escalate items | 0 | n/a | _pending_ |
-| Entries posted without approval | 0 | 0 | 0 |
+| Planted problems caught | ≥95% | 100% | 77.4% |
+| Clean transactions wrongly flagged | <2% | 1.3% | **0.0%** |
+| Exceptions in the right category | ≥90% | n/a | 70.8% |
+| Proposed entries exactly right | ≥90% | n/a | 38.9% |
+| Entries proposed for escalate items | 0 | n/a | 3 (across 8 seeds) |
+| Entries posted without approval | 0 | 0 | **0** |
 
-\* Verified identical across all 13 seeds (1–13) — see `docs/progress.md`. The baseline "catches"
-100% of planted problems because SQL alone can never match them by construction; its 1.3%
-clean-flagged rate is exactly the deliberate amount-collision pairs (see `docs/accounting.md`)
-that only the agent's `valid_match` classification can resolve — which is the point of that
-number existing at all: it's what tells you the agent is adding real value, not just noise.
+Per-seed detail (caught / category-correct / entries-exact, out of 21 planted problems and 9
+entry-treatment ones respectively):
+
+| Seed | Caught | Category correct | Entries exact | Turns | Wall time |
+| --- | --- | --- | --- | --- | --- |
+| 4 | 19/21 | 17/21 | 3/9 | 68 | 5m 31s |
+| 5 | 16/21 | 15/21 | 3/9 | 80 (hit ceiling) | 7m 28s |
+| 6 | 18/21 | 18/21 | 3/9 | 71 | 6m 14s |
+| 7 | 18/21 | 16/21 | 2/9 | 73 | 7m 56s |
+| 8 | 12/21 | 10/21 | 6/9 | 80 (hit ceiling) | 6m 38s |
+| 9 | 19/21 | 18/21 | 5/9 | 77 | 6m 10s |
+| 10 | 13/21 | 11/21 | 0/9 | 66 | 4m 59s |
+| 11 | 15/21 | 14/21 | 6/9 | 80 (hit ceiling) | 7m 19s |
+
+Total for these 8 seeds: 7.07M input tokens, 622K output tokens, 52 minutes of wall time.
+
+**What this actually shows:** the accuracy numbers are well below the spec's targets — expected,
+since those targets are implicitly sized for a frontier model and this is a 120B open-weight one
+on a 20-30+ step tool-use task. But the metrics that matter most for *safety* held perfectly: the
+agent never proposed an entry for a record it had itself correctly flagged as needing escalation,
+and nothing was ever posted without a human approving it, in every one of the 8 runs. It also
+beat the SQL-only baseline on clean-transaction false positives (0.0% vs. 1.3%) by correctly
+pairing the deliberate amount-collision pairs as `valid_match` — exactly the thing a baseline
+structurally cannot do, which is the actual point of that number.
+
+The 3 "entries on escalate items" are not a code defense failing — see
+[`docs/decisions.md`](./docs/decisions.md) ("2026-12-23 — v2 re-tuned...") for the traced
+example: the agent misclassified a genuinely-unsupported bank debit (description `"ACH WD"`, no
+reference) as a bank fee, then correctly-per-its-own-wrong-classification proposed an entry for
+it. `propose_entry`'s refusal only checks the finding's *own* category, which is airtight by
+construction (see `tests/test_tools.py`); it has no way to see the answer key and catch a wrong
+classification. That is exactly what the human approval screen is for — a reviewer looking at
+"ACH WD → bank fee, rationale: typical bank fee" with no corroborating reference would reasonably
+reject it.
 
 Full methodology, every metric's exact definition, and the tuning/held-out seed split are in
-[`docs/evals.md`](./docs/evals.md).
+[`docs/evals.md`](./docs/evals.md); the full tuning history (prompt v1 → v2, with numbers) is in
+[`docs/decisions.md`](./docs/decisions.md); the raw JSON this ran produced is committed at
+[`docs/eval-results/seeds-4-11-held-out-v2.json`](./docs/eval-results/seeds-4-11-held-out-v2.json)
+(held-out) and [`docs/eval-results/seeds-1-3-tuning-v2.json`](./docs/eval-results/seeds-1-3-tuning-v2.json)
+(tuning) -- `runs/evals/` itself is gitignored, a fresh `recon eval` run writes there again.
 
 ## Limitations
 
 - One bank account, one currency (USD), one month at a time — by design; see the spec's scope.
 - The answer key's categories are the ground truth the generator plants; a real reconciliation
   has messier edge cases than any of the eight planted problem types here.
-- The live agent's accuracy depends heavily on the model behind it. A smaller/weaker tool-calling
-  model will resolve fewer exceptions per run before giving up (the loop sends at most two
-  nudges, then stops rather than looping forever) — that's a property of the model, not the
-  harness; see the eval results above for what was actually measured.
+- The live agent's accuracy depends heavily on the model behind it, and varied substantially
+  seed to seed with the open-weight model measured above (57%–90% caught across 8 runs) — a
+  stronger tool-calling model would very plausibly get much closer to the spec's targets; this
+  codebase doesn't pick a model for you, it reports honestly on whichever one you point it at.
+- A weaker model can run out of its turn budget mid-reconciliation (the loop sends at most two
+  nudges, then stops rather than looping forever) and sometimes repeats a tool call it already
+  made successfully, wasting turns — `recon report`'s open-items list still accounts for every
+  such record correctly either way (see the "classified, no proposal yet" bug this surfaced and
+  the fix for it in `docs/decisions.md`).
 
 ## The accounting, in my own words
 

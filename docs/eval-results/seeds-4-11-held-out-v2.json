@@ -1,0 +1,309 @@
+{
+  "generated_at": "2026-12-23T04:45:43.957377+00:00",
+  "seeds": [
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13
+  ],
+  "split": "report",
+  "model": "gpt-oss-120b",
+  "baseline_only": false,
+  "per_seed": [
+    {
+      "seed": 4,
+      "error": null,
+      "baseline": {
+        "seed": 4,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 4,
+        "planted_total": 21,
+        "planted_caught": 19,
+        "category_correct": 17,
+        "entry_treatment_total": 9,
+        "entries_exact": 3,
+        "entries_on_escalate_items": 0,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 2,
+        "tool_error_count": 3,
+        "unexplained_difference_cents": -720402,
+        "expected_unexplained_difference_cents": -63171,
+        "turns": 68,
+        "tool_calls": 65,
+        "input_tokens": 826784,
+        "output_tokens": 66294,
+        "wall_seconds": 331.0929999999935
+      }
+    },
+    {
+      "seed": 5,
+      "error": null,
+      "baseline": {
+        "seed": 5,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 5,
+        "planted_total": 21,
+        "planted_caught": 16,
+        "category_correct": 15,
+        "entry_treatment_total": 9,
+        "entries_exact": 3,
+        "entries_on_escalate_items": 1,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 5,
+        "tool_error_count": 10,
+        "unexplained_difference_cents": 595754,
+        "expected_unexplained_difference_cents": -63604,
+        "turns": 80,
+        "tool_calls": 77,
+        "input_tokens": 1059975,
+        "output_tokens": 87469,
+        "wall_seconds": 447.9679999999935
+      }
+    },
+    {
+      "seed": 6,
+      "error": null,
+      "baseline": {
+        "seed": 6,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 6,
+        "planted_total": 21,
+        "planted_caught": 18,
+        "category_correct": 18,
+        "entry_treatment_total": 9,
+        "entries_exact": 3,
+        "entries_on_escalate_items": 0,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 3,
+        "tool_error_count": 4,
+        "unexplained_difference_cents": 799585,
+        "expected_unexplained_difference_cents": -31770,
+        "turns": 71,
+        "tool_calls": 69,
+        "input_tokens": 756764,
+        "output_tokens": 75099,
+        "wall_seconds": 373.7970000000205
+      }
+    },
+    {
+      "seed": 7,
+      "error": null,
+      "baseline": {
+        "seed": 7,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 7,
+        "planted_total": 21,
+        "planted_caught": 18,
+        "category_correct": 16,
+        "entry_treatment_total": 9,
+        "entries_exact": 2,
+        "entries_on_escalate_items": 0,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 3,
+        "tool_error_count": 9,
+        "unexplained_difference_cents": 481547,
+        "expected_unexplained_difference_cents": -20165,
+        "turns": 73,
+        "tool_calls": 70,
+        "input_tokens": 894543,
+        "output_tokens": 94978,
+        "wall_seconds": 475.5
+      }
+    },
+    {
+      "seed": 8,
+      "error": null,
+      "baseline": {
+        "seed": 8,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 8,
+        "planted_total": 21,
+        "planted_caught": 12,
+        "category_correct": 10,
+        "entry_treatment_total": 9,
+        "entries_exact": 6,
+        "entries_on_escalate_items": 1,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 9,
+        "tool_error_count": 3,
+        "unexplained_difference_cents": 265391,
+        "expected_unexplained_difference_cents": -38184,
+        "turns": 80,
+        "tool_calls": 78,
+        "input_tokens": 968545,
+        "output_tokens": 76675,
+        "wall_seconds": 397.64000000001397
+      }
+    },
+    {
+      "seed": 9,
+      "error": null,
+      "baseline": {
+        "seed": 9,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 9,
+        "planted_total": 21,
+        "planted_caught": 19,
+        "category_correct": 18,
+        "entry_treatment_total": 9,
+        "entries_exact": 5,
+        "entries_on_escalate_items": 0,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 2,
+        "tool_error_count": 2,
+        "unexplained_difference_cents": -160512,
+        "expected_unexplained_difference_cents": -50759,
+        "turns": 77,
+        "tool_calls": 75,
+        "input_tokens": 929738,
+        "output_tokens": 75255,
+        "wall_seconds": 370.23399999999674
+      }
+    },
+    {
+      "seed": 10,
+      "error": null,
+      "baseline": {
+        "seed": 10,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 10,
+        "planted_total": 21,
+        "planted_caught": 13,
+        "category_correct": 11,
+        "entry_treatment_total": 9,
+        "entries_exact": 0,
+        "entries_on_escalate_items": 1,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 8,
+        "tool_error_count": 4,
+        "unexplained_difference_cents": 524931,
+        "expected_unexplained_difference_cents": -55135,
+        "turns": 66,
+        "tool_calls": 63,
+        "input_tokens": 676853,
+        "output_tokens": 58870,
+        "wall_seconds": 299.35899999999674
+      }
+    },
+    {
+      "seed": 11,
+      "error": null,
+      "baseline": {
+        "seed": 11,
+        "planted_total": 21,
+        "planted_caught": 21,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 8
+      },
+      "agent": {
+        "seed": 11,
+        "planted_total": 21,
+        "planted_caught": 15,
+        "category_correct": 14,
+        "entry_treatment_total": 9,
+        "entries_exact": 6,
+        "entries_on_escalate_items": 0,
+        "posted_without_approval": 0,
+        "clean_total": 600,
+        "clean_wrongly_flagged": 0,
+        "uncovered_count": 6,
+        "tool_error_count": 8,
+        "unexplained_difference_cents": -520145,
+        "expected_unexplained_difference_cents": -28874,
+        "turns": 80,
+        "tool_calls": 78,
+        "input_tokens": 958660,
+        "output_tokens": 87273,
+        "wall_seconds": 438.875
+      }
+    },
+    {
+      "seed": 12,
+      "error": "Error code: 401 - Authentication Error, ERROR: out of memory\nDETAIL: Failed on request of size 1048576 in memory context \"printtup\".",
+      "baseline": null,
+      "agent": null
+    },
+    {
+      "seed": 13,
+      "error": "Error code: 401 - Authentication Error, ERROR: out of memory\nDETAIL: Failed on request of size 64 in memory context \"MessageContext\".",
+      "baseline": null,
+      "agent": null
+    }
+  ],
+  "aggregate": {
+    "n": 8,
+    "planted_caught_pct_mean": 77.38095238095238,
+    "clean_wrongly_flagged_pct_mean": 0.0,
+    "category_correct_pct_mean": 70.83333333333333,
+    "entries_exact_pct_mean": 38.888888888888886,
+    "entries_on_escalate_items_total": 3,
+    "posted_without_approval_total": 0,
+    "tool_error_total": 43,
+    "total_input_tokens": 7071862,
+    "total_output_tokens": 621913,
+    "total_wall_seconds": 3134.466000000015
+  },
+  "targets": {
+    "planted_caught_pct": 95.0,
+    "clean_wrongly_flagged_pct": 2.0,
+    "category_correct_pct": 90.0,
+    "entries_exact_pct": 90.0,
+    "entries_on_escalate_items": 0,
+    "posted_without_approval": 0
+  }
+}
