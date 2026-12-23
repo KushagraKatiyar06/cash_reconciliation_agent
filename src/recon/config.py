@@ -45,7 +45,9 @@ NAVIGATOR_BASE_URL = os.environ.get("NAVIGATOR_BASE_URL", "https://api.navigator
 NAVIGATOR_API_KEY_ENV = "NAVIGATOR_TOOLKIT_API_KEY"
 NAVIGATOR_DEFAULT_MODEL = os.environ.get("NAVIGATOR_MODEL", "gpt-oss-120b")
 
-PROMPT_VERSION = "v1"
+# The single source of truth for the prompt version is recon.agent.prompts
+# .PROMPT_VERSION, not this module -- it lives next to the prompt text it
+# versions, so the two can never drift apart.
 
 # Hard ceiling on agent loop turns, so a confused model can't run forever.
 MAX_TURNS = int(os.environ.get("RECON_MAX_TURNS", "80"))

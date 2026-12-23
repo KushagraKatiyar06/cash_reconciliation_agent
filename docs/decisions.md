@@ -65,3 +65,25 @@ Format: `## YYYY-MM-DD — title` then what / why / alternatives.
   record). This subsumes the old three special cases and adds the missing one. Two regression
   tests lock it in, including the exact `book_amount_error`-with-no-proposal shape (record_id on
   one side, evidence on the other, both now correctly open).
+
+## 2026-12-23 — First tuning pass on prompt v1 (seeds 1-3, gpt-oss-120b)
+
+- **Results:** planted caught 55.6% (target >=95%), category correct 52.4% (>=90%), entries
+  exactly right 33.3% (>=90%), clean wrongly flagged 0.0% (<2%, beat the 1.3% baseline),
+  escalate-item entries 0 (target 0), posted without approval 0 (target 0). Well below the
+  accuracy targets -- expected for an open-weight 120B model on a multi-step tool-use task
+  against a frontier model's targets -- but every safety guarantee held across all three seeds.
+- **What the tool-call errors showed:** the model repeatedly tried to `classify` records it had
+  already classified earlier in the same (long, 80-turn) conversation, and once hallucinated a
+  `reference` keyword argument `search_ledger` doesn't accept. Both were caught and reported back
+  to the model as ordinary tool errors (no crash, no special-casing needed -- the existing
+  `call_tool` catch-all handled it), but they wasted turns the model didn't have to spare.
+- **Prompt v2:** added a short "WORK EFFICIENTLY" section telling the model to re-call
+  `list_exceptions` to check the `status` field rather than trust its own memory of a long
+  conversation, to work through records in a steady order, and to pass only documented
+  arguments. This is a plausible, low-risk fix for the specific failure mode observed; it is not
+  guaranteed to close most of the gap, since a chunk of it is just this model's capability ceiling
+  on a 30+ step tool-use task.
+- **Also removed:** `config.PROMPT_VERSION` was a stale, unused duplicate of
+  `recon.agent.prompts.PROMPT_VERSION` (the one actually read by `loop.py`), left over from
+  before `agent/prompts.py` existed. Deleted it so there is exactly one source of truth.

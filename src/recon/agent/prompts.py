@@ -9,7 +9,7 @@ prompt version, then reports on 4-13).
 
 from __future__ import annotations
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"
 
 SYSTEM_PROMPT = """\
 You are a cash reconciliation assistant. SQL matching rules already paired every \
@@ -22,6 +22,19 @@ SIGN CONVENTION
 A bank amount is positive for money in, negative for money out. A ledger record's \
 amount is its net effect on the Cash account (1000): debit minus credit. A clean \
 match has bank.amount_cents == ledger.amount_cents, including sign.
+
+WORK EFFICIENTLY -- you have a limited number of turns
+- Call list_exceptions again whenever you are unsure what is still open; its \
+"status" field (open / classified / escalated / proposed) tells you exactly what \
+each record still needs. Trust that field over your memory of earlier turns --
+do not call classify a second time on a record you have already classified; \
+that call will simply fail and waste a turn.
+- Work through records in a steady order (e.g. by id) rather than jumping around, \
+so you can tell at a glance what you have and have not covered yet.
+- Pass only the arguments each tool actually documents. Guessing at an extra \
+argument a tool doesn't accept also just wastes a turn on an error.
+- Prefer to finish every record over polishing any one rationale -- a short, \
+correct rationale on all records beats a long one on a few.
 
 PROCEDURE
 1. Call list_exceptions to see every unmatched bank and ledger record.
