@@ -12,7 +12,7 @@ Update when a phase's checkpoint passes (tests green, ruff clean, committed).
 | 5 Agent loop | done | prompts.py (v1), llm.py (AnthropicClient + OpenAICompatibleClient/UF NaviGator + ScriptedClient), loop.py (run_agent, uncovered_exceptions, nudges); `recon run` wired end to end with `--provider`; **live smoke test passed** (`recon run --seed 1 --provider navigator`, gpt-oss-120b) -- resolved 9/32 exceptions correctly before exhausting nudges, which exposed and led to fixing a real bug in report.py's open_items (see decisions.md) |
 | 6 Approval and posting | done | entries/posting.py (post_proposal/reject_proposal/reverse_entry, human-only, re-validates at post time, dated statement month-end); approve.py (rich side-by-side screen, interactive + --id/--decision/--note); `recon approve` wired; manual end-to-end smoke test passed |
 | 7 Report and proof | done | report.py (compute_proof, build_summary, render_markdown, write_report); `recon run`/`recon report` wired and print the proof; Day-2 checkpoint passed manually end to end (run -> approve x7 + reject x2 -> report) AND with the real live agent (seed 1 via Navigator); posting cross-check OK; open_items bug found by the live run fixed (see decisions.md) |
-| 8 Evals | not started | |
+| 8 Evals | done | evals/scoring.py, evals/baseline.py, evals/run_evals.py; `recon eval --seeds N-M [--baseline] [--provider --model]`; tuning/report seed-range mixing refused; baseline verified across all 13 seeds (100% caught, 1.3% clean flagged, consistent); real agent eval run against tuning seeds in progress (see decisions.md for results once in) |
 | 9 README | not started | |
 | Add-on 1 Ingestion | not started | |
 | Add-on 2 Skill + MCP | not started | |

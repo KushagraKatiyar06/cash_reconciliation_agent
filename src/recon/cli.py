@@ -199,9 +199,39 @@ def report(
 
 
 @app.command(name="eval")
-def eval_cmd() -> None:
-    """Run the eval harness across seeds. (Added in Phase 8.)"""
-    console.print("[yellow]Not implemented yet -- see docs/build-plan.md Phase 8.[/yellow]")
+def eval_cmd(
+    seeds: str = typer.Option(..., "--seeds", help="e.g. '1-3' or '4-13' or '4,5,6'."),
+    month: str = typer.Option(config.DEFAULT_MONTH, "--month", help="Statement month, YYYY-MM."),
+    baseline: bool = typer.Option(
+        False, "--baseline", help="SQL matching only, no agent, no API calls."
+    ),
+    model: str = typer.Option(None, "--model", help="Model id for the agent."),
+    provider: str = typer.Option("navigator", "--provider", help="'anthropic' or 'navigator'."),
+    inject: bool = typer.Option(False, "--inject", help="Plant a prompt-injection test case."),
+) -> None:
+    """Score the agent (or the SQL baseline) against the answer key across
+    seeds. Tune on 1-3; report on 4-13, held out. Never approves or posts.
+    """
+    from recon.agent.llm import AnthropicClient, make_navigator_client
+    from recon.evals.run_evals import SeedRangeError, parse_seeds, run_evals
+
+    try:
+        seed_list = parse_seeds(seeds)
+    except SeedRangeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1) from exc
+
+    client = None
+    if not baseline:
+        if provider == "navigator":
+            client = make_navigator_client(model=model)
+        elif provider == "anthropic":
+            client = AnthropicClient(model=model)
+        else:
+            console.print(f"[red]Unknown --provider {provider!r}.[/red]")
+            raise typer.Exit(1)
+
+    run_evals(seed_list, month=month, client=client, inject=inject)
 
 
 if __name__ == "__main__":
