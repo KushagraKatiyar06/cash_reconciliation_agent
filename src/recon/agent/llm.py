@@ -157,6 +157,22 @@ def _messages_to_openai(system: str, messages: list[dict]) -> list[dict]:
     return openai_messages
 
 
+def _parse_tool_arguments(raw: str | None) -> dict:
+    """Some gateways occasionally return empty or malformed JSON for a tool
+    call's arguments (observed live, via UF NaviGator). Degrade to an empty
+    dict instead of crashing the whole run -- the tool dispatcher already
+    turns a missing/wrong argument into a normal {"ok": False, "error": ...}
+    result the model can see and correct, rather than this being fatal.
+    """
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
 def _response_from_openai(completion: Any) -> LLMResponse:
     choice = completion.choices[0]
     message = choice.message
@@ -170,7 +186,7 @@ def _response_from_openai(completion: Any) -> LLMResponse:
             ToolUseBlock(
                 id=call.id,
                 name=call.function.name,
-                input=json.loads(call.function.arguments or "{}"),
+                input=_parse_tool_arguments(call.function.arguments),
             )
         )
 

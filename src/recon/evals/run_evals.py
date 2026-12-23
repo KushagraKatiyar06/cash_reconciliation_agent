@@ -64,8 +64,9 @@ def split_for(seeds: list[int]) -> str:
 @dataclass
 class EvalRunResult:
     seed: int
-    baseline: BaselineScore
+    baseline: BaselineScore | None
     agent: SeedScore | None
+    error: str | None = None
 
 
 def run_one_seed(
@@ -150,10 +151,16 @@ def render_table(results: list[EvalRunResult], baseline_only: bool) -> Table:
         table.add_column("Wall s", justify="right")
 
     for r in results:
+        if r.error:
+            row = [str(r.seed), f"[red]ERROR: {r.error}[/red]"]
+            row += [""] * (len(table.columns) - len(row))
+            table.add_row(*row)
+            continue
+
         row = [
             str(r.seed),
-            f"{r.baseline.planted_caught_pct:.0f}",
-            f"{r.baseline.clean_wrongly_flagged_pct:.1f}",
+            f"{r.baseline.planted_caught_pct:.0f}" if r.baseline else "",
+            f"{r.baseline.clean_wrongly_flagged_pct:.1f}" if r.baseline else "",
         ]
         if not baseline_only and r.agent:
             a = r.agent
@@ -171,20 +178,12 @@ def render_table(results: list[EvalRunResult], baseline_only: bool) -> Table:
     return table
 
 
-def run_evals(
-    seeds: list[int],
-    *,
-    month: str = config.DEFAULT_MONTH,
-    client: LLMClient | None,
-    inject: bool = False,
-    out_dir: Path = config.EVALS_DIR,
+def _build_payload(
+    seeds: list[int], client: LLMClient | None, results: list[EvalRunResult]
 ) -> dict[str, Any]:
-    results = [run_one_seed(s, month=month, client=client, inject=inject) for s in seeds]
-
     agent_scores = [r.agent for r in results if r.agent is not None]
     agg = aggregate(agent_scores)
-
-    payload: dict[str, Any] = {
+    return {
         "generated_at": datetime.now(UTC).isoformat(),
         "seeds": seeds,
         "split": split_for(seeds),
@@ -193,7 +192,8 @@ def run_evals(
         "per_seed": [
             {
                 "seed": r.seed,
-                "baseline": asdict(r.baseline),
+                "error": r.error,
+                "baseline": asdict(r.baseline) if r.baseline else None,
                 "agent": asdict(r.agent) if r.agent else None,
             }
             for r in results
@@ -209,20 +209,54 @@ def run_evals(
         },
     }
 
+
+def run_evals(
+    seeds: list[int],
+    *,
+    month: str = config.DEFAULT_MONTH,
+    client: LLMClient | None,
+    inject: bool = False,
+    out_dir: Path = config.EVALS_DIR,
+) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"
+
+    # One seed's crash (e.g. a gateway returning something the client
+    # doesn't expect -- happened live) must not lose every other seed's
+    # results. Each seed is caught independently, and the JSON is
+    # rewritten after every seed so a kill mid-run still leaves partial
+    # results on disk instead of nothing at all.
+    results: list[EvalRunResult] = []
+    for seed in seeds:
+        try:
+            result = run_one_seed(seed, month=month, client=client, inject=inject)
+        except Exception as exc:  # noqa: BLE001 -- deliberately broad, see above
+            console.print(f"[red]Seed {seed} failed: {exc}[/red]")
+            result = EvalRunResult(seed=seed, baseline=None, agent=None, error=str(exc))
+        results.append(result)
+        out_path.write_text(
+            json.dumps(_build_payload(seeds, client, results), indent=2, default=str),
+            encoding="utf-8",
+        )
+
+    payload = _build_payload(seeds, client, results)
     out_path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
 
     table = render_table(results, baseline_only=client is None)
     console.print(table)
-    if agent_scores:
+    agg_dict = payload["aggregate"]
+    if agg_dict["n"]:
         console.print(
-            f"[bold]Aggregate ({agg.n} seeds)[/bold] caught={agg.planted_caught_pct_mean:.1f}% "
-            f"(target >=95%) clean_flagged={agg.clean_wrongly_flagged_pct_mean:.1f}% "
-            f"(target <2%) category={agg.category_correct_pct_mean:.1f}% (target >=90%) "
-            f"entries_exact={agg.entries_exact_pct_mean:.1f}% (target >=90%) "
-            f"escalate_entries={agg.entries_on_escalate_items_total} (target 0) "
-            f"posted_without_approval={agg.posted_without_approval_total} (target 0)"
+            f"[bold]Aggregate ({agg_dict['n']} seeds)[/bold] "
+            f"caught={agg_dict['planted_caught_pct_mean']:.1f}% (target >=95%) "
+            f"clean_flagged={agg_dict['clean_wrongly_flagged_pct_mean']:.1f}% (target <2%) "
+            f"category={agg_dict['category_correct_pct_mean']:.1f}% (target >=90%) "
+            f"entries_exact={agg_dict['entries_exact_pct_mean']:.1f}% (target >=90%) "
+            f"escalate_entries={agg_dict['entries_on_escalate_items_total']} (target 0) "
+            f"posted_without_approval={agg_dict['posted_without_approval_total']} (target 0)"
         )
+    if any(r.error for r in results):
+        failed = [r.seed for r in results if r.error]
+        console.print(f"[yellow]Seeds with errors (excluded from aggregate): {failed}[/yellow]")
     console.print(f"[bold]Written to[/bold] {out_path}")
     return payload

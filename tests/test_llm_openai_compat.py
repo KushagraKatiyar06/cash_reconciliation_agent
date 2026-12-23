@@ -11,6 +11,7 @@ from recon.agent.llm import (
     TextBlock,
     ToolUseBlock,
     _messages_to_openai,
+    _parse_tool_arguments,
     _response_from_openai,
     _tools_to_openai,
 )
@@ -128,3 +129,39 @@ def test_response_from_openai_missing_usage_defaults_to_zero():
     resp = _response_from_openai(completion)
     assert resp.input_tokens == 0
     assert resp.output_tokens == 0
+
+
+# --- _parse_tool_arguments: a gateway can return empty/malformed JSON for a
+# tool call's arguments (observed live, via UF NaviGator) -- this must
+# degrade gracefully, never crash the run. ---
+
+
+def test_parse_tool_arguments_valid_json():
+    assert _parse_tool_arguments('{"record_id": "B1"}') == {"record_id": "B1"}
+
+
+def test_parse_tool_arguments_none():
+    assert _parse_tool_arguments(None) == {}
+
+
+def test_parse_tool_arguments_empty_string():
+    assert _parse_tool_arguments("") == {}
+
+
+def test_parse_tool_arguments_malformed_json():
+    assert _parse_tool_arguments("not json at all") == {}
+
+
+def test_parse_tool_arguments_valid_json_but_not_an_object():
+    # e.g. a bare number or list -- still not usable as kwargs.
+    assert _parse_tool_arguments("42") == {}
+    assert _parse_tool_arguments("[1, 2, 3]") == {}
+
+
+def test_response_from_openai_tool_call_with_malformed_arguments_does_not_crash():
+    tool_call = SimpleNamespace(
+        id="call_1", function=SimpleNamespace(name="list_exceptions", arguments="")
+    )
+    completion = _fake_completion(content=None, tool_calls=[tool_call])
+    resp = _response_from_openai(completion)
+    assert resp.content == [ToolUseBlock(id="call_1", name="list_exceptions", input={})]
