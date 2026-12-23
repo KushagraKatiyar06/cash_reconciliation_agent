@@ -69,6 +69,14 @@ def key_path(seed: int) -> Path:
     return KEYS_DIR / f"seed_{seed}.json"
 
 
+def export_dir(seed: int) -> Path:
+    """Where `recon export` writes a seed's SAP/bank-style files, and where
+    `recon run --source files` reads them back from -- add-on 1
+    (docs/addons/01-ingestion.md).
+    """
+    return DATA_DIR / "exports" / str(seed)
+
+
 def ensure_dirs(seed: int) -> None:
     """Create the directories a run needs. Safe to call repeatedly."""
     (RUNS_DIR / str(seed)).mkdir(parents=True, exist_ok=True)

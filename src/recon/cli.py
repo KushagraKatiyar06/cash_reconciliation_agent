@@ -15,11 +15,51 @@ app = typer.Typer(help="Cash reconciliation agent: generate, reconcile, approve,
 console = Console()
 
 
+@app.command(name="export")
+def export_cmd(
+    seed: int = typer.Option(..., "--seed", help="Seed for synthetic data generation."),
+    month: str = typer.Option(config.DEFAULT_MONTH, "--month", help="Statement month, YYYY-MM."),
+    inject: bool = typer.Option(False, "--inject", help="Plant a prompt-injection test case."),
+    messy: bool = typer.Option(
+        False, "--messy", help="Also add the four messy ingestion test cases (add-on 1)."
+    ),
+) -> None:
+    """Write seed N's data as SAP/bank-style CSV files instead of loading it
+    into a database -- `recon run --source files` reads these back in. See
+    docs/addons/01-ingestion.md.
+    """
+    import random
+
+    from recon.generate.generator import build_dataset
+    from recon.ingest.exporters import write_export
+    from recon.ingest.messy import add_messy_cases
+
+    rng = random.Random(seed)
+    ds = build_dataset(seed=seed, month=month, inject=inject, rng=rng)
+    out_dir = config.export_dir(seed)
+    manifest = write_export(ds, out_dir)
+    console.print(
+        f"[bold]Exported[/bold] seed={seed} month={month} to {out_dir} "
+        f"(BKPF/BSEG + {len(manifest.bank_files)} bank file(s))"
+    )
+    if messy:
+        messy_manifest = add_messy_cases(ds, out_dir, rng)
+        console.print(f"[yellow]Messy cases added:[/yellow] {messy_manifest}")
+
+
 @app.command()
 def run(
     seed: int = typer.Option(..., "--seed", help="Seed for synthetic data generation."),
     month: str = typer.Option(config.DEFAULT_MONTH, "--month", help="Statement month, YYYY-MM."),
     inject: bool = typer.Option(False, "--inject", help="Plant a prompt-injection test case."),
+    source: str = typer.Option(
+        "generate",
+        "--source",
+        help="'generate' (load directly) or 'files' (export then ingest, add-on 1).",
+    ),
+    messy: bool = typer.Option(
+        False, "--messy", help="With --source files, also add the messy ingestion cases."
+    ),
     model: str = typer.Option(
         None, "--model", help="Model id for the agent. Defaults depend on --provider."
     ),
@@ -40,8 +80,12 @@ def run(
     from recon.agent.llm import AnthropicClient, make_navigator_client
     from recon.agent.loop import run_agent
     from recon.db.connection import connect, init_db
-    from recon.generate.generator import generate
+    from recon.generate.generator import GenerateSummary, generate
     from recon.matching.matcher import run_matching
+
+    if source not in ("generate", "files"):
+        console.print(f"[red]Unknown --source {source!r}; use 'generate' or 'files'.[/red]")
+        raise typer.Exit(1)
 
     config.ensure_dirs(seed)
     db_file = config.db_path(seed)
@@ -55,7 +99,46 @@ def run(
 
     conn = connect(db_file)
     init_db(conn)
-    summary = generate(conn, seed=seed, month=month, key_path=key_file, inject=inject)
+
+    if source == "files":
+        import random
+
+        from recon.db import repo
+        from recon.generate.answer_key import write_key
+        from recon.generate.generator import build_dataset
+        from recon.ingest.exporters import write_export
+        from recon.ingest.messy import add_messy_cases
+        from recon.ingest.pipeline import run_ingestion
+
+        rng = random.Random(seed)
+        ds = build_dataset(seed=seed, month=month, inject=inject, rng=rng)
+        out_dir = config.export_dir(seed)
+        write_export(ds, out_dir)
+        if messy:
+            add_messy_cases(ds, out_dir, rng)
+
+        repo.create_run(
+            conn,
+            run_id=ds.run_id,
+            seed=seed,
+            month=month,
+            started_at=ds.started_at,
+            model=None,
+            prompt_version=None,
+        )
+        write_key(ds.answer_key, key_file)
+        ingestion = run_ingestion(conn, out_dir, month=month, run_id=ds.run_id)
+        console.print(f"[bold]Ingested[/bold] from {out_dir}: {ingestion}")
+        summary = GenerateSummary(
+            run_id=ds.run_id,
+            seed=seed,
+            month=month,
+            bank_count=len(ds.bank_txns),
+            gl_count=len(ds.gl_entries),
+            planted_count=len(ds.answer_key.planted),
+        )
+    else:
+        summary = generate(conn, seed=seed, month=month, key_path=key_file, inject=inject)
     console.print(
         f"[bold]Generated[/bold] seed={seed} month={month} "
         f"bank={summary.bank_count} gl={summary.gl_count}"

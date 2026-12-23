@@ -103,6 +103,14 @@ CREATE TABLE IF NOT EXISTS audit_log (
 -- One row per ledger entry that has a line touching Cash (1000), with that
 -- line's net cash effect precomputed. Matching and exception-listing both
 -- read through this view instead of joining gl_entry/gl_line by hand.
+--
+-- A reversed document and its reversal (gl_entry.reverses_entry_id) are both
+-- excluded: their net cash effect is zero by construction, so including both
+-- or excluding both leaves every SUM() in report.py unchanged, but excluding
+-- them means a reversal never shows up as a brand-new unexplained exception
+-- -- see docs/decisions.md, add-on 1 (ingestion's "reversed document" messy
+-- case is what first required this; it also improves the core "fix a mistake
+-- with a reversing entry" flow in entries.posting.reverse_entry the same way).
 CREATE VIEW IF NOT EXISTS gl_cash AS
 SELECT
   e.id AS entry_id,
@@ -113,6 +121,10 @@ SELECT
   SUM(CASE WHEN l.account = '1000' THEN l.debit_cents - l.credit_cents ELSE 0 END) AS amount_cents
 FROM gl_entry e
 JOIN gl_line l ON l.entry_id = e.id
+WHERE e.reverses_entry_id IS NULL
+  AND e.id NOT IN (
+    SELECT reverses_entry_id FROM gl_entry WHERE reverses_entry_id IS NOT NULL
+  )
 GROUP BY e.id
 HAVING SUM(CASE WHEN l.account = '1000' THEN 1 ELSE 0 END) > 0;
 
@@ -135,3 +147,78 @@ BEGIN SELECT RAISE(ABORT, 'posted entries are immutable'); END;
 
 CREATE TRIGGER IF NOT EXISTS gl_line_no_delete BEFORE DELETE ON gl_line
 BEGIN SELECT RAISE(ABORT, 'posted entries are immutable'); END;
+
+-- ===========================================================================
+-- Add-on 1: SAP-style ingestion (docs/addons/01-ingestion.md). Three layers:
+-- raw (files as received, verbatim text), clean (typed, sign applied, header
+-- joined to lines, bad rows pulled into ingest_reject), and reconciliation
+-- (bank_txn/gl_entry/gl_line/statement -- the same core tables everything
+-- else reads). Nothing outside recon/ingest/ reads these tables.
+-- ===========================================================================
+
+CREATE TABLE IF NOT EXISTS raw_file (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  filename TEXT NOT NULL,
+  kind TEXT NOT NULL,            -- 'bkpf' | 'bseg' | 'bank'
+  sha256 TEXT NOT NULL UNIQUE,    -- dedupe key: identical content is a no-op, whatever it's named
+  loaded_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS raw_bkpf (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_file INTEGER NOT NULL REFERENCES raw_file (id),
+  row_no INTEGER NOT NULL,
+  bukrs TEXT, belnr TEXT, gjahr TEXT, budat TEXT, xblnr TEXT, stblg TEXT, bktxt TEXT
+);
+
+CREATE TABLE IF NOT EXISTS raw_bseg (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_file INTEGER NOT NULL REFERENCES raw_file (id),
+  row_no INTEGER NOT NULL,
+  bukrs TEXT, belnr TEXT, gjahr TEXT, buzei TEXT, hkont TEXT, wrbtr TEXT, shkzg TEXT
+);
+
+CREATE TABLE IF NOT EXISTS raw_bank (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_file INTEGER NOT NULL REFERENCES raw_file (id),
+  row_no INTEGER NOT NULL,
+  seq TEXT, txn_date TEXT, amount_cents TEXT, reference TEXT, description TEXT,
+  opening_balance_cents TEXT, closing_balance_cents TEXT
+);
+
+-- Cleaned doc lines: one row per BSEG line successfully joined to its BKPF
+-- header, typed, with SHKZG's sign already applied to a single signed amount
+-- (S = debit = positive, H = credit = negative -- docs/addons/01-ingestion.md).
+CREATE TABLE IF NOT EXISTS clean_doc_line (
+  belnr TEXT NOT NULL,
+  gjahr TEXT NOT NULL,
+  buzei INTEGER NOT NULL,
+  bukrs TEXT NOT NULL,
+  budat TEXT NOT NULL,
+  xblnr TEXT,
+  stblg TEXT,
+  bktxt TEXT NOT NULL,
+  hkont TEXT NOT NULL,
+  signed_amount_cents INTEGER NOT NULL,  -- +debit / -credit, see above
+  PRIMARY KEY (belnr, gjahr, buzei)
+);
+
+CREATE TABLE IF NOT EXISTS clean_bank (
+  seq INTEGER PRIMARY KEY,
+  txn_date TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  reference TEXT,
+  description TEXT NOT NULL,
+  opening_balance_cents INTEGER NOT NULL,
+  closing_balance_cents INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ingest_reject (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_file INTEGER REFERENCES raw_file (id),
+  layer TEXT NOT NULL,      -- 'clean' | 'reconcile'
+  row_no INTEGER,
+  raw TEXT NOT NULL,        -- JSON of the offending raw row
+  reason TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);

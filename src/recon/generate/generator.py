@@ -1,9 +1,17 @@
-"""Builds one seed's full dataset and answer key.
+"""Builds one seed's full dataset and answer key, then (normally) loads it
+straight into the database.
 
 Pipeline: build clean pairs + planted problems as drafts (temp ids) -> sort
 all drafts by (date, a seeded random tiebreak) -> assign final sequential ids
 -> insert into the database -> write the answer key with temp ids resolved
 to final ids. See docs/build-plan.md Phase 2 and docs/data-model.md "IDs".
+
+`build_dataset` does everything up to and including the final ids and the
+answer key, but touches no database and no filesystem -- it is pure given
+the seed. `load_dataset` takes that `Dataset` and does the inserts. `generate`
+is the two composed, which is what `recon run` uses by default. Add-on 1
+(`recon/ingest/`) calls `build_dataset` too, so the direct-load path and the
+files-ingestion path start from identical data -- see docs/addons/01-ingestion.md.
 """
 
 from __future__ import annotations
@@ -20,6 +28,7 @@ from recon.dates import month_bounds
 from recon.db import repo
 from recon.generate.answer_key import AnswerKey, CollisionPair, PlantedProblem, write_key
 from recon.generate.clean import make_clean_pairs
+from recon.generate.dataset import Dataset, GLEntryRecord
 from recon.generate.drafts import BankDraft, GLDraft
 from recon.generate.plant import plant_all
 from recon.models import BankTxn, Category, GLSource, JournalLine, Treatment
@@ -52,18 +61,27 @@ def _assign_ids(drafts: list[BankDraft] | list[GLDraft], prefix: str) -> dict[st
     return {draft.temp_id: f"{prefix}{i:04d}" for i, draft in enumerate(ordered, start=1)}
 
 
-def generate(
-    conn: sqlite3.Connection,
+def build_dataset(
     *,
     seed: int,
     month: str,
-    key_path: Path,
     inject: bool = False,
     n_clean: int = 300,
     collisions: int = 2,
     plant_counts: dict[str, int] | None = None,
-) -> GenerateSummary:
-    rng = random.Random(seed)
+    rng: random.Random | None = None,
+) -> Dataset:
+    """Pure: draws everything from one `random.Random(seed)`, touches no
+    database or filesystem. See module docstring.
+
+    `rng`: pass an existing `random.Random(seed)` instance to keep drawing
+    from it afterwards (e.g. `recon.ingest.messy`'s messy-case choices,
+    which must come from the same seeded stream as everything else --
+    CLAUDE.md "All generated data comes from one seeded random.Random").
+    Defaults to a fresh `random.Random(seed)`, which is what every existing
+    caller gets and keeps today's byte-identical-per-seed guarantee.
+    """
+    rng = rng if rng is not None else random.Random(seed)
     run_id = f"seed{seed}-{month}"
     started_at = datetime.now(UTC).isoformat()
 
@@ -86,79 +104,139 @@ def generate(
             description=draft.description,
             reference=draft.reference,
         )
-        for draft in all_bank_drafts
+        for draft in sorted(all_bank_drafts, key=lambda d: (d.date, d.sort_key))
     ]
-    repo.insert_bank_txns(conn, bank_txns)
 
-    for draft in all_gl_drafts:
-        repo.insert_gl_entry_with_lines(
-            conn,
-            entry_id=gl_id_map[draft.temp_id],
-            date=draft.date.isoformat(),
+    gl_entries = [
+        GLEntryRecord(
+            id=gl_id_map[draft.temp_id],
+            date=draft.date,
             memo=draft.memo,
             reference=draft.reference,
             lines=draft.lines,
             source=GLSource.LEDGER,
         )
+        for draft in sorted(all_gl_drafts, key=lambda d: (d.date, d.sort_key))
+    ]
 
     opening_cents = rng.randint(*OPENING_BALANCE_RANGE_CENTS)
     month_start, _month_end = month_bounds(month)
     prior_month_end = month_start - timedelta(days=1)
-    repo.insert_gl_entry_with_lines(
-        conn,
-        entry_id=OPENING_ENTRY_ID,
-        date=prior_month_end.isoformat(),
-        memo="Opening cash balance",
-        lines=[JournalLine(account=Account.CASH, debit_cents=opening_cents)],
-        source=GLSource.OPENING,
+    gl_entries.insert(
+        0,
+        GLEntryRecord(
+            id=OPENING_ENTRY_ID,
+            date=prior_month_end,
+            memo="Opening cash balance",
+            reference=None,
+            lines=[JournalLine(account=Account.CASH, debit_cents=opening_cents)],
+            source=GLSource.OPENING,
+        ),
     )
-    conn.commit()
 
     ending_cents = opening_cents + sum(b.amount_cents for b in bank_txns)
-    repo.insert_statement(conn, month=month, opening_cents=opening_cents, ending_cents=ending_cents)
 
-    repo.create_run(
-        conn,
-        run_id=run_id,
+    key = _build_answer_key(seed, month, clean, problems, bank_id_map, gl_id_map)
+
+    return Dataset(
         seed=seed,
         month=month,
+        run_id=run_id,
         started_at=started_at,
+        bank_txns=bank_txns,
+        gl_entries=gl_entries,
+        opening_cents=opening_cents,
+        ending_cents=ending_cents,
+        answer_key=key,
+    )
+
+
+def load_dataset(conn: sqlite3.Connection, ds: Dataset, key_path: Path) -> GenerateSummary:
+    """Insert a `Dataset` built by `build_dataset` directly into `conn`.
+
+    This is exactly what `generate()` used to do inline. `recon/ingest/` does
+    NOT call this -- it reconciles its own clean tables into the core tables
+    independently, so that loading through files is a genuine second path
+    that can be checked against this one, not a disguised call to it.
+    """
+    repo.insert_bank_txns(conn, ds.bank_txns)
+
+    for entry in ds.gl_entries:
+        repo.insert_gl_entry_with_lines(
+            conn,
+            entry_id=entry.id,
+            date=entry.date.isoformat(),
+            memo=entry.memo,
+            reference=entry.reference,
+            lines=entry.lines,
+            source=entry.source,
+        )
+    conn.commit()
+
+    repo.insert_statement(
+        conn, month=ds.month, opening_cents=ds.opening_cents, ending_cents=ds.ending_cents
+    )
+    repo.create_run(
+        conn,
+        run_id=ds.run_id,
+        seed=ds.seed,
+        month=ds.month,
+        started_at=ds.started_at,
         model=None,
         prompt_version=None,
     )
 
-    key = _build_answer_key(seed, month, clean, problems, bank_id_map, gl_id_map)
-    write_key(key, key_path)
+    write_key(ds.answer_key, key_path)
 
+    gl_count = len(ds.gl_entries)
     log_event(
         conn,
         actor="system:generator",
         action="generate",
-        inputs={
-            "seed": seed,
-            "month": month,
-            "n_clean": n_clean,
-            "collisions": collisions,
-            "inject": inject,
-        },
+        inputs={"seed": ds.seed, "month": ds.month},
         output={
-            "bank_count": len(bank_txns),
-            "gl_count": len(all_gl_drafts) + 1,  # +1 for the opening entry
-            "planted_count": len(problems),
-            "opening_cents": opening_cents,
-            "ending_cents": ending_cents,
+            "bank_count": len(ds.bank_txns),
+            "gl_count": gl_count,
+            "planted_count": len(ds.answer_key.planted),
+            "opening_cents": ds.opening_cents,
+            "ending_cents": ds.ending_cents,
         },
-        run_id=run_id,
+        run_id=ds.run_id,
     )
 
     return GenerateSummary(
-        run_id=run_id,
+        run_id=ds.run_id,
+        seed=ds.seed,
+        month=ds.month,
+        bank_count=len(ds.bank_txns),
+        gl_count=gl_count,
+        planted_count=len(ds.answer_key.planted),
+    )
+
+
+def generate(
+    conn: sqlite3.Connection,
+    *,
+    seed: int,
+    month: str,
+    key_path: Path,
+    inject: bool = False,
+    n_clean: int = 300,
+    collisions: int = 2,
+    plant_counts: dict[str, int] | None = None,
+) -> GenerateSummary:
+    """Build one seed's dataset and load it directly into `conn`. See
+    `build_dataset` / `load_dataset` for the two halves.
+    """
+    ds = build_dataset(
         seed=seed,
         month=month,
-        bank_count=len(bank_txns),
-        gl_count=len(all_gl_drafts) + 1,
-        planted_count=len(problems),
+        inject=inject,
+        n_clean=n_clean,
+        collisions=collisions,
+        plant_counts=plant_counts,
     )
+    return load_dataset(conn, ds, key_path)
 
 
 def _build_answer_key(
