@@ -1,7 +1,7 @@
 """Command-line entry point. See docs/architecture.md for the CLI surface.
 
-Phase 0-3 only wire `run` as far as generate + match; the agent, approval and
-report stages are added in later phases (see docs/build-plan.md).
+`run` now wires generate + match + agent. Approval and the printed proof are
+added in later phases (see docs/build-plan.md).
 """
 
 from __future__ import annotations
@@ -20,8 +20,18 @@ def run(
     seed: int = typer.Option(..., "--seed", help="Seed for synthetic data generation."),
     month: str = typer.Option(config.DEFAULT_MONTH, "--month", help="Statement month, YYYY-MM."),
     inject: bool = typer.Option(False, "--inject", help="Plant a prompt-injection test case."),
+    model: str = typer.Option(config.MODEL, "--model", help="Anthropic model for the agent."),
+    skip_agent: bool = typer.Option(
+        False, "--skip-agent", help="Stop after matching; don't call the live model."
+    ),
 ) -> None:
-    """Generate one seed's data, run SQL matching, then (later phases) the agent and report."""
+    """Generate one seed's data, run SQL matching, then the agent on the exceptions.
+
+    Stops before approval -- nothing posts to the ledger from this command.
+    Requires ANTHROPIC_API_KEY unless --skip-agent is passed.
+    """
+    from recon.agent.llm import AnthropicClient
+    from recon.agent.loop import run_agent
     from recon.db.connection import connect, init_db
     from recon.generate.generator import generate
     from recon.matching.matcher import run_matching
@@ -29,6 +39,12 @@ def run(
     config.ensure_dirs(seed)
     db_file = config.db_path(seed)
     key_file = config.key_path(seed)
+
+    # `run` always regenerates from scratch for this seed -- it is not an
+    # incremental load, so start from a clean file rather than inserting
+    # into (and conflicting with) a previous run's data.
+    if db_file.exists():
+        db_file.unlink()
 
     conn = connect(db_file)
     init_db(conn)
@@ -43,6 +59,25 @@ def run(
         f"[bold]Matched[/bold] rule1={match_summary.rule1_count} "
         f"rule2={match_summary.rule2_count} exceptions={match_summary.exception_count}"
     )
+
+    if skip_agent:
+        console.print("[yellow]--skip-agent set: stopping before the agent runs.[/yellow]")
+        conn.close()
+        return
+
+    client = AnthropicClient(model=model)
+    stats = run_agent(conn, client, run_id=summary.run_id, month=month)
+    console.print(
+        f"[bold]Agent[/bold] turns={stats.turns} tool_calls={stats.tool_calls} "
+        f"tokens_in={stats.input_tokens} tokens_out={stats.output_tokens} "
+        f"wall_seconds={stats.wall_seconds:.1f}"
+    )
+    if stats.uncovered_record_ids:
+        console.print(
+            f"[yellow]Uncovered after {stats.nudges_sent} nudge(s): "
+            f"{', '.join(stats.uncovered_record_ids)}[/yellow]"
+        )
+    console.print(f"[bold]Next:[/bold] run `recon approve --seed {seed}` to review proposals.")
     conn.close()
 
 
