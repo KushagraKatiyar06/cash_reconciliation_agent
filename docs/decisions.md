@@ -39,3 +39,29 @@ Format: `## YYYY-MM-DD — title` then what / why / alternatives.
   Override is deliberate: a stale/placeholder env var already sitting in the shell (observed
   firsthand -- an invalid leftover `NAVIGATOR_TOOLKIT_API_KEY` from something unrelated to this
   project silently won over the real key) should not beat the project's own `.env`.
+
+## 2026-12-22 — Bug found by the live run: `open_items` missed "classified, no proposal yet"
+
+- **What happened:** ran `recon run --seed 1 --provider navigator` against gpt-oss-120b (a much
+  weaker tool-calling model than the project targets). It resolved only 9 of 32 exceptions
+  before exhausting its nudges, correctly classifying several records (including a
+  `book_amount_error` with the exact right diff, and a `bank_duplicate_charge` escalation) but
+  running out of turns before calling `propose_entry` on three of them (`bank_fee`,
+  `interest_income`, `book_amount_error`). The report said "NOT fully explained" even though
+  every record was genuinely accounted for -- a real bug, not a data problem.
+- **Root cause:** `compute_proof`'s `open_items` only checked for "no finding at all"
+  (`uncovered_exceptions`), "escalate-treatment" (`unknown_bank_item`), and "rejected proposal."
+  It had no case for "has a finding, entry treatment, but no proposal yet" -- those records were
+  excluded from `open_items` (since they're "covered" by a finding) while their contribution to
+  the gap was never cancelled by anything (no proposal exists to add to `adjusted_book_cents`).
+  No hand-built fixture had ever exercised that exact state, which is why no unit test caught it
+  -- it only showed up once a real, imperfect agent run produced it. Concretely proves the value
+  of actually running the live model rather than stopping at `ScriptedClient`-only coverage.
+- **Fix:** rewrote `open_items` to iterate every currently-unmatched bank/GL record once, mark a
+  record "resolved" only if an adjustment was *actually applied* (a timing/bank-error finding,
+  already folded into `adjusted_bank`; or an entry-treatment finding with a pending/approved
+  proposal, already folded into `adjusted_book`), and treat anything else as open with its own
+  generic contribution (`bank.amount_cents` for a bank record, `-gl.amount_cents` for a GL
+  record). This subsumes the old three special cases and adds the missing one. Two regression
+  tests lock it in, including the exact `book_amount_error`-with-no-proposal shape (record_id on
+  one side, evidence on the other, both now correctly open).

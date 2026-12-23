@@ -238,3 +238,72 @@ def test_render_markdown_runs_without_error(conn):
     assert "Reconciliation report" in markdown
     assert "Unexplained difference" in markdown
     assert "B0004" in markdown  # the unknown item shows up as an open item
+
+
+def test_classified_but_not_yet_proposed_is_an_open_item(conn):
+    """Regression test: a finding with an entry-treatment category but no
+    proposal yet (e.g. the agent ran out of turns before calling
+    propose_entry) must still show up as open -- it is "covered" by a
+    finding but nothing has actually cancelled its contribution to the gap.
+    Caught live: an open-weight model via UF NaviGator classified several
+    exceptions and then ran out of turns before proposing entries for them;
+    the proof initially (wrongly) excluded them from open_items entirely,
+    making "fully explained" false even though every record was accounted
+    for.
+    """
+    repo.create_run(conn, run_id="r1", seed=1, month="2026-11", started_at="2026-11-01T00:00:00Z")
+    repo.insert_statement(conn, month="2026-11", opening_cents=0, ending_cents=-5151)
+
+    # A bank fee, classified but never proposed.
+    _bank(conn, "B0001", -5151, description="SERVICE CHARGE")
+    repo.insert_finding(
+        conn,
+        run_id="r1",
+        record_id="B0001",
+        category=Category.BANK_FEE,
+        evidence=["B0001"],
+        rationale="fee, ran out of turns before proposing",
+    )
+
+    proof = compute_proof(conn)
+    classified_items = [item for item in proof.open_items if item.status == "classified"]
+    assert len(classified_items) == 1
+    assert classified_items[0].record_id == "B0001"
+    assert classified_items[0].amount_cents == -5151
+
+    open_total = sum(item.amount_cents for item in proof.open_items)
+    assert open_total == proof.unexplained_difference_cents
+    assert proof.explained_by_open_items is True
+
+
+def test_book_amount_error_classified_without_proposal_counts_both_sides(conn):
+    """The trickiest case: book_amount_error's finding.record_id is one
+    side (bank) and its evidence is the other side (a GL entry) -- with no
+    proposal yet, BOTH must show up as open items, each with its own raw
+    contribution (not some combined "diff" amount, which doesn't exist
+    without a proposal to compute it from).
+    """
+    repo.create_run(conn, run_id="r1", seed=1, month="2026-11", started_at="2026-11-01T00:00:00Z")
+    # actual (bank) = -1846.61, booked (GL, overstated) = -1870.81; diff = 24.20
+    repo.insert_statement(conn, month="2026-11", opening_cents=0, ending_cents=-184661)
+    _bank(conn, "B0001", -184661, description="ACH DEBIT VENDOR PAYMENT", reference="PO-1")
+    _gl(conn, "G0001", -187081, reference="PO-1", memo="ACH DEBIT VENDOR PAYMENT")
+    repo.insert_finding(
+        conn,
+        run_id="r1",
+        record_id="B0001",
+        category=Category.BOOK_AMOUNT_ERROR,
+        evidence=["G0001"],
+        rationale="overstated outflow, no proposal yet",
+    )
+
+    proof = compute_proof(conn)
+    statuses = {item.record_id: item.status for item in proof.open_items}
+    amounts = {item.record_id: item.amount_cents for item in proof.open_items}
+    assert statuses == {"B0001": "classified", "G0001": "uncovered"}
+    assert amounts["B0001"] == -184661
+    assert amounts["G0001"] == 187081  # -gl.amount_cents
+
+    open_total = sum(item.amount_cents for item in proof.open_items)
+    assert open_total == proof.unexplained_difference_cents
+    assert proof.explained_by_open_items is True

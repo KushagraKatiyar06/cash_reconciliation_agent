@@ -23,7 +23,7 @@ from pydantic import BaseModel
 from recon.accounts import Account
 from recon.audit import log_event
 from recon.db import repo
-from recon.models import Category, Decision
+from recon.models import TREATMENT, Category, Decision, Treatment
 
 PROOF_REPORT_FILENAME = "report.md"
 
@@ -82,8 +82,6 @@ def _cash_line_effect(lines) -> int:
 
 
 def compute_proof(conn: Any) -> Proof:
-    from recon.agent.loop import uncovered_exceptions  # local import, see module docstring
-
     statement = repo.get_any_statement(conn)
     bank_ending_cents = statement["ending_cents"] if statement else 0
     adjusted_bank_cents = bank_ending_cents
@@ -153,58 +151,64 @@ def compute_proof(conn: Any) -> Proof:
         if proposal.decision == Decision.APPROVED:
             adjusted_book_approved_only_cents += effect
 
-    open_items: list[ProofItem] = []
-
+    # A record's raw contribution to the gap is cancelled only once an
+    # actual adjustment has been applied: a timing finding (already folded
+    # into adjusted_bank above), a bank_duplicate_charge finding (same), or
+    # an entry-treatment finding with a PENDING or APPROVED proposal
+    # (already folded into adjusted_book above). Anything else -- no
+    # finding at all, a finding with no proposal yet, or a rejected
+    # proposal -- is still open, whichever side of the exception it's on.
+    # This has to be checked per unmatched record (not just per finding):
+    # a book_amount_error's own record and its evidence counterpart are
+    # two separate unmatched records that must each be judged.
+    findings_by_record = {finding.record_id: finding for finding in findings}
+    resolved: set[str] = set()
     for finding in findings:
+        treatment = TREATMENT[finding.category]
+        if treatment == Treatment.TIMING or finding.category == Category.BANK_DUPLICATE_CHARGE:
+            resolved.add(finding.record_id)
+        elif treatment == Treatment.ENTRY:
+            proposals = repo.list_proposals_for_record(conn, finding.record_id)
+            if any(p.decision in (Decision.PENDING, Decision.APPROVED) for p in proposals):
+                resolved.add(finding.record_id)
+                resolved.update(finding.evidence)
+
+    def _status_for(record_id: str) -> str:
+        finding = findings_by_record.get(record_id)
+        if finding is None:
+            return "uncovered"
         if finding.category == Category.UNKNOWN_BANK_ITEM:
-            bank = repo.get_bank_txn(conn, finding.record_id)
-            if bank:
-                open_items.append(
-                    ProofItem(
-                        record_id=bank.id,
-                        date=str(bank.date),
-                        description=bank.description,
-                        amount_cents=bank.amount_cents,
-                        status="unknown",
-                    )
-                )
+            return "unknown"
+        proposals = repo.list_proposals_for_record(conn, record_id)
+        if proposals and all(p.decision == Decision.REJECTED for p in proposals):
+            return "rejected"
+        return "classified"  # has a finding, entry treatment, no proposal yet
 
-    for proposal in all_proposals:
-        if proposal.decision == Decision.REJECTED:
-            open_items.append(
-                ProofItem(
-                    record_id=proposal.record_id,
-                    description=f"rejected: {proposal.rationale}",
-                    amount_cents=_cash_line_effect(proposal.lines),
-                    status="rejected",
-                )
+    open_items: list[ProofItem] = []
+    for bank in repo.list_unmatched_bank_txns(conn):
+        if bank.id in resolved:
+            continue
+        open_items.append(
+            ProofItem(
+                record_id=bank.id,
+                date=str(bank.date),
+                description=bank.description,
+                amount_cents=bank.amount_cents,
+                status=_status_for(bank.id),
             )
-
-    for record_id in uncovered_exceptions(conn):
-        if record_id.startswith("B"):
-            bank = repo.get_bank_txn(conn, record_id)
-            if bank:
-                open_items.append(
-                    ProofItem(
-                        record_id=bank.id,
-                        date=str(bank.date),
-                        description=bank.description,
-                        amount_cents=bank.amount_cents,
-                        status="uncovered",
-                    )
-                )
-        else:
-            gl = repo.get_gl_cash_one(conn, record_id)
-            if gl:
-                open_items.append(
-                    ProofItem(
-                        record_id=gl.entry_id,
-                        date=str(gl.date),
-                        description=gl.memo,
-                        amount_cents=-gl.amount_cents,
-                        status="uncovered",
-                    )
-                )
+        )
+    for gl in repo.list_unmatched_gl_cash(conn):
+        if gl.entry_id in resolved:
+            continue
+        open_items.append(
+            ProofItem(
+                record_id=gl.entry_id,
+                date=str(gl.date),
+                description=gl.memo,
+                amount_cents=-gl.amount_cents,
+                status=_status_for(gl.entry_id),
+            )
+        )
 
     unexplained_difference_cents = adjusted_bank_cents - adjusted_book_cents
     open_items_total = sum(item.amount_cents for item in open_items)

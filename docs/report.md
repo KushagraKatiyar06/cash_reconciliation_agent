@@ -22,9 +22,9 @@ book_adjustments:      list[Item with status pending|approved|rejected]
 adjusted_book_cents    (book_balance + approved + pending adjustments; rejected excluded)
 adjusted_book_approved_only_cents
 
-open_items:            list[Item]   (unknown_bank_item, rejected adjustments, uncovered exceptions)
+open_items:            list[Item]   (every unmatched record not actually cancelled yet)
 unexplained_difference_cents = adjusted_bank − adjusted_book
-explained_by_open_items: bool        (difference == −Σ open unknown debits ± rejected)
+explained_by_open_items: bool        (difference == Σ open items' contributions)
 
 posted_cash_balance_cents  (all posted entries incl. adjustments)
 posting_crosscheck_ok: posted_cash_balance == adjusted_book_approved_only
@@ -33,6 +33,17 @@ posting_crosscheck_ok: posted_cash_balance == adjusted_book_approved_only
 Sign rules and category → side mapping: see `accounting.md` → "The proof". Items come from
 findings (timing, bank errors) and proposals (book side). Book adjustment amount = Cash line
 `debit − credit` of the proposal.
+
+**`open_items` is computed per unmatched record, not per category.** A record is "resolved"
+(excluded from `open_items`) only once an adjustment has actually been applied to it: a
+timing/bank-error finding (already folded into `adjusted_bank`), or an entry-treatment finding
+with a *pending or approved* proposal (already folded into `adjusted_book`) — in which case both
+the finding's own record and its evidence are resolved together. Everything else — no finding at
+all, a finding with no proposal yet, or a rejected proposal — stays open, with the record's own
+generic contribution (`bank.amount_cents`, or `-gl.amount_cents` for a ledger record). This
+matters because a record can be "covered" by a finding (the agent classified it) without being
+resolved (no proposal exists yet) — caught live when a weaker model ran out of turns mid-run;
+see `decisions.md`.
 
 ## Report contents (`data/runs/<seed>/report.md`)
 
