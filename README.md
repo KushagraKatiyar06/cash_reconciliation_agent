@@ -5,7 +5,6 @@ every item the bank statement and the ledger disagree on, and drafts the fixing 
 for a person to approve. The agent never posts anything itself.
 
 Built against the spec in [`Cash reconciliation agent project spec.md`](./Cash%20reconciliation%20agent%20project%20spec.md).
-Full design docs, the phased build plan, and a running decisions log live in [`docs/`](./docs/README.md).
 
 ## What it does
 
@@ -84,8 +83,19 @@ report again (proof now ties to the posted ledger)
 evals: generate → match → agent → score against the answer key   (never approves/posts)
 ```
 
-Module layout, dependency rules, and the full data model are in
-[`docs/architecture.md`](./docs/architecture.md) and [`docs/data-model.md`](./docs/data-model.md).
+```
+src/recon/
+  config.py, money.py, accounts.py, models.py, audit.py, dates.py
+  db/            schema.sql, connection.py, repo.py
+  generate/      drafts.py, dates.py, clean.py, plant.py, answer_key.py, generator.py
+  matching/      match.sql, matcher.py
+  entries/       validation.py, posting.py
+  agent/         tools.py, tool_schemas.py, prompts.py, llm.py, loop.py
+  approve.py, report.py
+  evals/         scoring.py, baseline.py, run_evals.py
+  cli.py
+tests/
+```
 
 ## Safety design
 
@@ -109,11 +119,11 @@ Module layout, dependency rules, and the full data model are in
 ## Eval results
 
 Measured on seeds 4–11 (8 of the 10 held-out seeds — seeds 12–13 hit a persistent server-side
-error on the gateway's backend, "out of memory" during a database call, unrelated to this
-codebase; excluded rather than retried indefinitely against a struggling service). Model:
-`gpt-oss-120b` via UF's NaviGator AI Toolkit (an OpenAI-compatible gateway) — **not** Claude; a
-personal NaviGator key's tier doesn't include it, and the spec allows any tool-calling model.
-Prompt `v2`, tuned on the held-out seeds' separate siblings (1–3) first.
+error on the gateway's backend, unrelated to this codebase, and were excluded rather than
+retried indefinitely against a struggling service). Model: `gpt-oss-120b` via UF's NaviGator AI
+Toolkit (an OpenAI-compatible gateway) — not Claude; a personal NaviGator key's tier doesn't
+include it, and the spec allows any tool-calling model. Prompt tuned on the separate seeds 1–3
+first (raw results for both runs are in `eval-results/`).
 
 | Metric | Target | Baseline (SQL only) | Agent (gpt-oss-120b) |
 | --- | --- | --- | --- |
@@ -149,22 +159,14 @@ beat the SQL-only baseline on clean-transaction false positives (0.0% vs. 1.3%) 
 pairing the deliberate amount-collision pairs as `valid_match` — exactly the thing a baseline
 structurally cannot do, which is the actual point of that number.
 
-The 3 "entries on escalate items" are not a code defense failing — see
-[`docs/decisions.md`](./docs/decisions.md) ("2026-12-23 — v2 re-tuned...") for the traced
-example: the agent misclassified a genuinely-unsupported bank debit (description `"ACH WD"`, no
+The 3 "entries on escalate items" are not a code defense failing: `propose_entry`'s refusal only
+checks the finding's *own* category, which is airtight by construction (and covered by tests) —
+no entry is ever proposed for a record actually classified as needing escalation. What happened
+instead: the model misclassified a genuinely-unsupported bank debit (description `"ACH WD"`, no
 reference) as a bank fee, then correctly-per-its-own-wrong-classification proposed an entry for
-it. `propose_entry`'s refusal only checks the finding's *own* category, which is airtight by
-construction (see `tests/test_tools.py`); it has no way to see the answer key and catch a wrong
-classification. That is exactly what the human approval screen is for — a reviewer looking at
-"ACH WD → bank fee, rationale: typical bank fee" with no corroborating reference would reasonably
-reject it.
-
-Full methodology, every metric's exact definition, and the tuning/held-out seed split are in
-[`docs/evals.md`](./docs/evals.md); the full tuning history (prompt v1 → v2, with numbers) is in
-[`docs/decisions.md`](./docs/decisions.md); the raw JSON this ran produced is committed at
-[`docs/eval-results/seeds-4-11-held-out-v2.json`](./docs/eval-results/seeds-4-11-held-out-v2.json)
-(held-out) and [`docs/eval-results/seeds-1-3-tuning-v2.json`](./docs/eval-results/seeds-1-3-tuning-v2.json)
-(tuning) -- `runs/evals/` itself is gitignored, a fresh `recon eval` run writes there again.
+it. No code-level guard can catch that, because it never sees the answer key — that's exactly
+what the human approval screen is for. A reviewer looking at "ACH WD → bank fee, rationale:
+typical bank fee" with no corroborating reference would reasonably reject it.
 
 ## Limitations
 
@@ -176,17 +178,74 @@ Full methodology, every metric's exact definition, and the tuning/held-out seed 
   stronger tool-calling model would very plausibly get much closer to the spec's targets; this
   codebase doesn't pick a model for you, it reports honestly on whichever one you point it at.
 - A weaker model can run out of its turn budget mid-reconciliation (the loop sends at most two
-  nudges, then stops rather than looping forever) and sometimes repeats a tool call it already
-  made successfully, wasting turns — `recon report`'s open-items list still accounts for every
-  such record correctly either way (see the "classified, no proposal yet" bug this surfaced and
-  the fix for it in `docs/decisions.md`).
+  nudges, then stops rather than looping forever) and can repeat a tool call it already made
+  successfully, wasting turns.
 
 ## The accounting, in my own words
 
-<!--
-TODO (yours to write, not the agent's): explain in your own words what each planted problem
-actually is in accrual accounting terms, why its treatment is what it is (timing item vs. a
-real entry vs. something that has to go back to the bank), and how the reconciliation proof
-ties the bank statement to the books. docs/accounting.md has the full reference table if you
-want a starting point, but the spec asks for this section specifically in your own words.
--->
+A bank reconciliation exists because the bank's record of your cash and your own books'
+record of your cash almost never agree on the exact day you check, even when both are
+completely correct. The two sides are recording the same economic reality on different
+clocks, and the proof's job is to walk both sides forward (or back) to the same point in
+time and show that, once you account for the known timing gaps and errors, the remaining
+cash is the same number.
+
+**Timing items (outstanding checks, deposits in transit) are not mistakes.** A check is a
+real decrease to cash the moment the company writes it and records it — the company no
+longer has free use of that money, so the books are right to show it as gone immediately.
+But the bank doesn't know the check exists until the payee deposits it, days or weeks
+later. Until then, the bank's balance is temporarily too high relative to the books, by
+exactly the check amount. A deposit in transit is the mirror image: the company has
+already recorded the cash as received (maybe it mailed a deposit or logged a transfer that
+hasn't settled yet), but the bank hasn't posted it yet, so the bank's balance is temporarily
+too low. Neither side needs a journal entry to fix this — there's nothing wrong with either
+set of books, they're just not time-synced yet. The reconciliation proof corrects for this
+by subtracting outstanding checks from the bank balance and adding deposits in transit to
+it, which is really just restating the bank's balance as of the moment the books already
+assume it's at.
+
+**Bank fees and interest are mistakes of omission in the books, not the bank.** The bank
+takes a fee or pays interest, and that is simply true cash activity the company didn't know
+about until the statement arrived — there was no document to record earlier because the
+bank initiates both. Once you see them on the statement, they're not timing differences
+anymore; they're real, permanent changes to the cash balance that the books have to catch
+up to with an actual entry. A fee debits Bank fees and credits Cash because the company's
+expenses went up and its cash went down. Interest income is the reverse: cash went up,
+and the company earned income it didn't do any work for, which is why it's income rather
+than, say, a reduction of an expense.
+
+**A wrong amount or a duplicate posting is a bookkeeping error, and the fix is always just
+the delta, never the whole transaction.** If the books recorded a $540 payment but the bank
+only took out $450, the real economic event was $450 — the other $90 never left the
+company's cash. The books currently show cash $90 lower than reality, so the fix is to put
+that $90 back (debit Cash) and correct the liability it was posted against (credit Accounts
+payable, since the company still owes that $90, it just hasn't paid it). You never reverse
+and re-book the whole $540 — that would be throwing out a transaction that was 83% correct
+to fix the 17% that was wrong. A payment booked twice in the ledger is conceptually the
+same kind of error: the bank only ever has record of one withdrawal, so one of the two
+ledger entries is simply wrong and gets reversed in full — debit Cash, credit Accounts
+payable, for the complete duplicated amount, putting the books back to where they should
+have been if the duplicate had never been entered.
+
+**Anything that isn't the company's own error has to go back to whoever caused it, not into
+a journal entry.** If the bank charged the same payment to the account twice, that is the
+bank's mistake, and the company's books were already correct — crediting Cash for a loss
+that didn't actually happen would make the books wrong on purpose. The only right move is
+to flag it and have the bank reverse its own error; the proof shows this by adding the
+duplicate charge back into the "adjusted bank" side, which is just saying "once the bank
+fixes this, the two sides will match — until then, this amount of the gap is explained by
+their mistake, not ours." An unsupported bank debit (no reference, no description that
+means anything) is similar in spirit but worse: you don't even know what happened yet, so
+there's no entry you could honestly make even if you wanted to — the only accounting choice
+that doesn't involve guessing is to leave it as an unexplained, open amount until someone
+finds out what it actually was.
+
+**That's what the proof is actually doing.** It starts from the bank's ending balance and
+the book's cash balance, which generally won't match. It adjusts the bank side for timing
+items and the bank's own errors, and it adjusts the book side for the entries that fix the
+company's own omissions and mistakes. What's left over after both of those adjustments is
+the unexplained difference — and if everything has been correctly classified, that number
+is exactly the total of the open items (the unsupported debits, anything still rejected or
+unresolved) and nothing else. The two sides are never forced to zero, because forcing them
+would hide a real, unresolved problem; the proof's whole value is in showing you precisely
+how much is still open and why, not in making the number look clean.

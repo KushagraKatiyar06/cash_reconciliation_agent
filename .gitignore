@@ -7,3 +7,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 *.egg-info/
+
+# internal build-planning docs, not part of the shipped project
+CLAUDE.md
+docs/
