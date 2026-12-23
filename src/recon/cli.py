@@ -77,8 +77,54 @@ def run(
             f"[yellow]Uncovered after {stats.nudges_sent} nudge(s): "
             f"{', '.join(stats.uncovered_record_ids)}[/yellow]"
         )
+
+    from recon.audit import log_event
+    from recon.report import write_report
+
+    log_event(
+        conn,
+        actor=f"agent:{client.model}",
+        action="agent_run_summary",
+        inputs={},
+        output={
+            "turns": stats.turns,
+            "tool_calls": stats.tool_calls,
+            "input_tokens": stats.input_tokens,
+            "output_tokens": stats.output_tokens,
+            "wall_seconds": stats.wall_seconds,
+            "nudges_sent": stats.nudges_sent,
+            "uncovered_record_ids": stats.uncovered_record_ids,
+            "model": client.model,
+        },
+        run_id=summary.run_id,
+        model=client.model,
+    )
+
+    proof = write_report(conn, config.report_path(seed))
+    _print_proof_summary(proof)
+    console.print(f"[bold]Report written to[/bold] {config.report_path(seed)}")
     console.print(f"[bold]Next:[/bold] run `recon approve --seed {seed}` to review proposals.")
     conn.close()
+
+
+def _print_proof_summary(proof) -> None:
+    from recon.money import fmt
+
+    console.print(f"Adjusted bank: {fmt(proof.adjusted_bank_cents)}")
+    console.print(f"Adjusted book: {fmt(proof.adjusted_book_cents)}")
+    if proof.unexplained_difference_cents == 0:
+        console.print("[green]Adjusted bank equals adjusted book.[/green]")
+    else:
+        style = "green" if proof.explained_by_open_items else "red"
+        explanation = (
+            "fully explained by open items"
+            if proof.explained_by_open_items
+            else "NOT fully explained"
+        )
+        console.print(
+            f"[{style}]Unexplained difference: {fmt(proof.unexplained_difference_cents)} "
+            f"({explanation})[/{style}]"
+        )
 
 
 @app.command()
@@ -116,9 +162,23 @@ def approve(
 
 
 @app.command()
-def report() -> None:
-    """Re-render the reconciliation proof for a seed. (Added in Phase 7.)"""
-    console.print("[yellow]Not implemented yet -- see docs/build-plan.md Phase 7.[/yellow]")
+def report(
+    seed: int = typer.Option(..., "--seed", help="Seed whose data to report on."),
+) -> None:
+    """Re-render the reconciliation proof for a seed, e.g. after approvals."""
+    from recon.db.connection import connect
+    from recon.report import write_report
+
+    db_file = config.db_path(seed)
+    if not db_file.exists():
+        console.print(f"[red]No data for seed {seed}. Run `recon run --seed {seed}` first.[/red]")
+        raise typer.Exit(1)
+
+    conn = connect(db_file)
+    proof = write_report(conn, config.report_path(seed))
+    _print_proof_summary(proof)
+    console.print(f"[bold]Report written to[/bold] {config.report_path(seed)}")
+    conn.close()
 
 
 @app.command(name="eval")

@@ -59,6 +59,16 @@ def get_run(conn: sqlite3.Connection, run_id: str) -> dict | None:
     return dict(row) if row else None
 
 
+def get_latest_run(conn: sqlite3.Connection) -> dict | None:
+    row = conn.execute(
+        """
+        SELECT run_id, seed, month, started_at, model, prompt_version FROM run
+        ORDER BY started_at DESC LIMIT 1
+        """
+    ).fetchone()
+    return dict(row) if row else None
+
+
 # ---------------------------------------------------------------------------
 # statement
 # ---------------------------------------------------------------------------
@@ -78,6 +88,16 @@ def get_statement(conn: sqlite3.Connection, month: str) -> dict | None:
     row = conn.execute(
         "SELECT month, opening_cents, ending_cents FROM statement WHERE month = ?",
         (month,),
+    ).fetchone()
+    return dict(row) if row else None
+
+
+def get_any_statement(conn: sqlite3.Connection) -> dict | None:
+    """The core build keeps one statement row per database (one month).
+    Used by report.py, which doesn't otherwise need to know the month.
+    """
+    row = conn.execute(
+        "SELECT month, opening_cents, ending_cents FROM statement LIMIT 1"
     ).fetchone()
     return dict(row) if row else None
 
@@ -266,6 +286,11 @@ def is_bank_matched(conn: sqlite3.Connection, bank_id: str) -> bool:
 def is_gl_matched(conn: sqlite3.Connection, gl_entry_id: str) -> bool:
     row = conn.execute("SELECT 1 FROM match WHERE gl_entry_id = ?", (gl_entry_id,)).fetchone()
     return row is not None
+
+
+def count_matches_by_rule(conn: sqlite3.Connection) -> dict[str, int]:
+    rows = conn.execute("SELECT rule, COUNT(*) AS c FROM match GROUP BY rule").fetchall()
+    return {row["rule"]: row["c"] for row in rows}
 
 
 def get_match_for_bank(conn: sqlite3.Connection, bank_id: str) -> str | None:
@@ -569,3 +594,16 @@ def list_escalations(conn: sqlite3.Connection, status: str | None = None) -> lis
             (status,),
         ).fetchall()
     return [_row_to_escalation(r) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# agent run stats (report.py "Agent stats"; written by cli.py after run_agent
+# via recon.audit.log_event -- see there for the 'agent_run_summary' action)
+# ---------------------------------------------------------------------------
+
+
+def get_latest_agent_run_stats(conn: sqlite3.Connection) -> dict | None:
+    row = conn.execute(
+        "SELECT output FROM audit_log WHERE action = 'agent_run_summary' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    return json.loads(row["output"]) if row else None

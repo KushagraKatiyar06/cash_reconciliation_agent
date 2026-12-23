@@ -11,7 +11,7 @@ Update when a phase's checkpoint passes (tests green, ruff clean, committed).
 | 4 Validation and tools | done | entries/validation.py (validate_lines, validate_proposal_for_posting); agent/tools.py (6 tools + call_tool dispatcher, 1 audit row/call guaranteed); agent/tool_schemas.py; repo.py extended with finding/proposal/escalation CRUD + search |
 | 5 Agent loop | done | prompts.py (v1), llm.py (AnthropicClient + ScriptedClient), loop.py (run_agent, uncovered_exceptions, nudges); `recon run` wired end to end (generate+match+agent); live smoke test pending a real ANTHROPIC_API_KEY (fails cleanly on missing auth in this sandbox) |
 | 6 Approval and posting | done | entries/posting.py (post_proposal/reject_proposal/reverse_entry, human-only, re-validates at post time, dated statement month-end); approve.py (rich side-by-side screen, interactive + --id/--decision/--note); `recon approve` wired; manual end-to-end smoke test passed |
-| 7 Report and proof | not started | |
+| 7 Report and proof | done | report.py (compute_proof, build_summary, render_markdown, write_report); `recon run`/`recon report` wired and print the proof; Day-2 checkpoint passed manually end to end (run -> approve x7 + reject x2 -> report), posting cross-check OK, unexplained difference fully explained by open items in every state tried |
 | 8 Evals | not started | |
 | 9 README | not started | |
 | Add-on 1 Ingestion | not started | |
